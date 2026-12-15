@@ -187,20 +187,28 @@ function updateMode(){
     frame = document.createElement("iframe");
     frame.title = "Private ChatGPT and Ollama terminals";
     frame.referrerPolicy = "no-referrer";
+    frame.allow = "loopback-network "+localOrigin+"; local-network-access "+localOrigin;
+    frame.loading = "eager";
     frame.src = localOrigin + "/pair/";
     byId("frame-box").append(frame);
     pairingTimer = setTimeout(()=>{
-      if (!pairedReady) notice("pair-notice","The private console needs the paired Mac. On that Mac, use Open directly if your browser blocks the embedded view. Other devices can use Guest · Ollama.");
+      if (!pairedReady){
+        notice("pair-notice","This browser hasn’t connected to the embedded console. On the paired Mac, open both terminals directly. Other devices can use Guest · Ollama.");
+        if (isPaired()) setStatus(byId("live"),"busy","Direct link available");
+        byId("direct").classList.add("direct-button");
+        byId("frame-box").hidden = true;
+      }
     },5200);
   }
   if (personal) {
     setStatus(byId("live"),pairedReady ? "ready" : "busy",pairedReady ? "Mac connected" : "Checking Mac");
-    byId("frame-box").hidden = !pairedReady;
+    byId("frame-box").hidden = false;
   } else if (!checking) refresh();
 }
 window.addEventListener("message", event=>{
   if (event.origin !== localOrigin || !frame || event.source !== frame.contentWindow || event.data !== "paired-console-ready") return;
   pairedReady = true;
+  byId("direct").classList.remove("direct-button");
   clearTimeout(pairingTimer);
   notice("pair-notice");
   if (isPaired()) updateMode();
