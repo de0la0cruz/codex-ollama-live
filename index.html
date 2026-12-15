@@ -6,11 +6,11 @@
   <meta name="color-scheme" content="dark">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self' https://*.app.lhr.life; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; frame-src http://127.0.0.1:18770; connect-src 'self' https://*.app.lhr.life; base-uri 'none'; form-action 'none'">
   <title>Codex + Ollama · Public console</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111921'/%3E%3Cpath d='m7 9 7 7-7 7' stroke='%2395efc9' fill='none' stroke-width='3'/%3E%3Cpath d='M16 23h10' stroke='%23adbbff' stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./app.css">
-  <script defer src="./app.js?v=2"></script>
+  <link rel="stylesheet" href="./app.css?v=3">
+  <script defer src="./app.js?v=3"></script>
 </head>
 <body>
   <header>
@@ -19,7 +19,7 @@
         <svg class="logo" viewBox="0 0 36 36" aria-hidden="true"><rect x=".5" y=".5" width="35" height="35" rx="9"/><path d="m9 11 7 7-7 7"/><path d="M19 25h8"/></svg>
         Codex <span>+</span> Ollama
       </h1>
-      <span class="label">Public console</span>
+      <span class="label" id="mode">Public console</span>
       <div class="connection">
         <span class="status" id="live" role="status">Connecting</span>
         <button type="button" class="icon" title="Refresh connection" aria-label="Refresh connection" id="refresh">
@@ -30,6 +30,18 @@
   </header>
   <main class="wrap">
     <noscript>Enable JavaScript to connect to the terminals.</noscript>
+    <nav aria-label="Console mode">
+      <div class="switch">
+        <a id="public-link" href="#public" aria-current="page">Guest · Ollama</a>
+        <a id="paired-link" href="#paired">This Mac · Run both</a>
+      </div>
+      <a id="direct" href="http://127.0.0.1:18770/pair/" target="_blank" rel="noopener noreferrer" hidden>Open directly on this Mac ↗</a>
+    </nav>
+    <section id="paired" aria-label="Private paired console" hidden>
+      <p id="pair-notice" role="status" class="notice">Connecting to the Mac’s local console…</p>
+      <div id="frame-box"></div>
+    </section>
+    <div id="guest">
     <div class="notice" id="alert" role="status" hidden></div>
     <div class="panels">
       <section class="pane local" aria-labelledby="ollama">
@@ -52,7 +64,7 @@
           </div>
           <div class="editor">
             <h3 id="answer-title">Response <span class="muted" id="elapsed" aria-live="off" hidden></span></h3>
-            <button class="quiet" id="handoff" disabled>Use in ChatGPT <span aria-hidden="true">→</span></button>
+
           </div>
           <div class="output" id="answer" role="status" aria-labelledby="answer-title" tabindex="0" data-state="empty">Waiting for a prompt<span class="cursor" aria-hidden="true"></span></div>
         </div>
@@ -60,28 +72,18 @@
       <section class="pane review" aria-labelledby="chatgpt">
         <div class="heading">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13a5 5 0 0 1-5 5H9l-5 3V8a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5z"/></svg>
-          <h2 id="chatgpt">ChatGPT</h2>
-          <span class="tag">Your chat</span>
-          <svg class="external" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4 9 15m10-1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
+          <h2 id="chatgpt">ChatGPT + Ollama</h2>
+          <span class="tag">Mac only</span>
         </div>
-        <div class="body">
-          <p class="description">Copy your draft, then paste it into your own ChatGPT chat.</p>
-          <div class="editor">
-            <label for="draft">Review draft</label>
-            <span class="muted">Editable</span>
-          </div>
-          <textarea id="draft" rows="4" placeholder="Write a request here or bring over an Ollama response." autocomplete="off"></textarea>
-          <div class="controls">
-            <button class="quiet" id="copy" disabled>Copy draft</button>
-            <a class="primary" id="open" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
-          </div>
-          <p class="feedback" id="copied" role="status" hidden></p>
-          <div class="editor">
-            <label for="reply">ChatGPT reply</label>
-            <button class="quiet" id="back" disabled><span aria-hidden="true">←</span> Use in Ollama</button>
-          </div>
-          <textarea id="reply" class="output" rows="5" placeholder="Paste a reply here to send it back to the local model for a follow-up." aria-describedby="privacy" autocomplete="off"></textarea>
-          <p class="feedback" id="returned" role="status" hidden></p>
+        <div class="body intro">
+          <h3>One prompt, two answers</h3>
+          <p>On the paired Mac, enter your request in either terminal and select <b>Run both</b>.</p>
+          <ol>
+            <li><strong>Ollama</strong><span>Prepares a first pass with Llama 3.3 70B.</span></li>
+            <li><strong>ChatGPT</strong><span>Checks the first pass and answers in the linked Codex conversation.</span></li>
+          </ol>
+          <a class="primary" href="#paired">Open both terminals →</a>
+          <p class="muted">Guest questions stay separate from the owner’s Codex chat.</p>
         </div>
       </section>
     </div>
@@ -89,6 +91,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6zM8.5 12l2.4 2.4 4.6-5"/></svg>
       <span>Use public topics only. Ollama prompts pass through localhost.run. Guests can’t access private chats, files or shell commands.</span>
     </p>
+    </div>
     <section class="pairs" aria-labelledby="sessions">
       <div class="line">
         <h2 id="sessions">Paired terminals</h2>

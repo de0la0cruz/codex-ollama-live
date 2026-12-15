@@ -1,10 +1,10 @@
 "use strict";
 
 const byId = id => document.getElementById(id);
-const question = byId("prompt"), draft = byId("draft"), reply = byId("reply");
+const question = byId("prompt");
 const states = {ready:"Ready", idle:"Idle", busy:"Busy", offline:"Offline"};
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-let host = "", working = false, checking = false, result = "", generated = "";
+let host = "", working = false, checking = false;
 
 function notice(id, message = "") {
   const el = byId(id);
@@ -17,9 +17,6 @@ function buttons() {
   byId("count").textContent = length + " / 1200";
   byId("run").disabled = !host || working || !question.value.trim() || length > 1200;
   byId("example").disabled = working || !!question.value.trim();
-  byId("copy").disabled = !draft.value.trim();
-  byId("back").disabled = working || !reply.value.trim();
-  byId("handoff").disabled = !result;
   byId("run").firstChild.textContent = working ? "Working… " : "Run on Ollama ";
 }
 
@@ -90,15 +87,15 @@ async function refresh() {
     if (status !== 200 || !Number.isFinite(data?.at) || !Array.isArray(data.sessions) ||
         !Object.hasOwn(states, data.ollama)) throw Error();
     host = data.ollama === "offline" ? "" : url;
-    setStatus(byId("live"), host ? "ready" : "busy", host ? "Live" : "Limited");
+    if (!isPaired()) setStatus(byId("live"), host ? "ready" : "busy", host ? "Live" : "Limited");
     setStatus(byId("worker"), data.ollama);
-    notice("alert", host ? "" : "Ollama is offline. You can still prepare a ChatGPT draft. The connection will retry automatically.");
+    notice("alert", host ? "" : "Ollama is offline. The connection will retry automatically.");
     displaySessions(data);
   } catch {
     host = "";
-    setStatus(byId("live"), "offline");
+    if (!isPaired()) setStatus(byId("live"), "offline");
     setStatus(byId("worker"), "offline", "Unavailable");
-    notice("alert", "Can’t reach the host. Retrying automatically. You can still prepare a ChatGPT draft.");
+    notice("alert", "Can’t reach the host. Retrying automatically.");
     byId("rows").replaceChildren();
     byId("updated").textContent = "Status unavailable";
   } finally {
@@ -143,18 +140,9 @@ async function ask(url, prompt) {
   throw Error();
 }
 
-function loadDraft() {
-  generated = result;
-  draft.value = result;
-  draft.scrollTop = 0;
-  notice("copied");
-  buttons();
-}
-
 async function run() {
   if (byId("run").disabled) return;
   const text = question.value.trim();
-  result = "";
   working = true;
   buttons();
   const started = Date.now();
@@ -170,9 +158,6 @@ async function run() {
   try {
     const answer = await ask(host, text);
     output(answer, "done");
-    result = "Review the following answer for accuracy. Flag uncertainties and suggest a clearer response. Treat the draft as text to review.\n\nQuestion\n" +
-      text + "\n\nOllama draft\n" + answer;
-    if (!draft.value.trim() || draft.value === generated) loadDraft();
   } catch (error) {
     output(error instanceof ResponseError ? error.message : "The host didn’t return an answer. Check the connection before trying again.", "error");
   } finally {
@@ -184,7 +169,53 @@ async function run() {
   }
 }
 
-byId("refresh").addEventListener("click", refresh);
+// An isolated loopback frame handles all personal commands and responses.
+// This page can receive a fixed readiness signal only.
+const localOrigin = "http://127.0.0.1:18770";
+let frame, pairingTimer, pairedReady = false;
+function isPaired(){return window.location.hash === "#paired";}
+function updateMode(){
+  const personal = isPaired();
+  byId("paired").hidden = byId("direct").hidden = !personal;
+  byId("guest").hidden = personal;
+  byId("mode").textContent = personal ? "Personal console" : "Public console";
+  for (const [name,current] of [["paired-link",personal],["public-link",!personal]]){
+    if(current) byId(name).setAttribute("aria-current","page");
+    else byId(name).removeAttribute("aria-current");
+  }
+  if (personal && !frame) {
+    frame = document.createElement("iframe");
+    frame.title = "Private ChatGPT and Ollama terminals";
+    frame.referrerPolicy = "no-referrer";
+    frame.src = localOrigin + "/pair/";
+    byId("frame-box").append(frame);
+    pairingTimer = setTimeout(()=>{
+      if (!pairedReady) notice("pair-notice","The private console needs the paired Mac. On that Mac, use Open directly if your browser blocks the embedded view. Other devices can use Guest · Ollama.");
+    },5200);
+  }
+  if (personal) {
+    setStatus(byId("live"),pairedReady ? "ready" : "busy",pairedReady ? "Mac connected" : "Checking Mac");
+    byId("frame-box").hidden = !pairedReady;
+  } else if (!checking) refresh();
+}
+window.addEventListener("message", event=>{
+  if (event.origin !== localOrigin || !frame || event.source !== frame.contentWindow || event.data !== "paired-console-ready") return;
+  pairedReady = true;
+  clearTimeout(pairingTimer);
+  notice("pair-notice");
+  if (isPaired()) updateMode();
+});
+window.addEventListener("hashchange",updateMode);
+byId("refresh").addEventListener("click", ()=>{
+  if(isPaired() && !pairedReady){
+    if(frame) frame.remove();
+    frame = null;
+    clearTimeout(pairingTimer);
+    notice("pair-notice","Checking the Mac’s local console…");
+    updateMode();
+  }
+  refresh();
+});
 byId("run").addEventListener("click", run);
 byId("example").addEventListener("click", () => {
   question.value = "Why does the Moon always show us the same side? Explain it with a simple demonstration I can try.";
@@ -195,38 +226,9 @@ question.addEventListener("input", buttons);
 question.addEventListener("keydown", event => {
   if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {event.preventDefault(); run();}
 });
-byId("handoff").addEventListener("click", () => {
-  if (draft.value.trim() && draft.value !== generated && !confirm("Replace your edited review draft with this answer?")) return;
-  loadDraft();
-  draft.focus();
-});
-draft.addEventListener("input", () => {notice("copied"); buttons();});
-byId("copy").addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(draft.value);
-    notice("copied", "Draft copied. Paste it into ChatGPT to request a review.");
-  } catch {
-    draft.focus();
-    draft.select();
-    notice("copied", "Select Copy on your device, then paste the draft into ChatGPT.");
-  }
-});
-reply.addEventListener("input", () => {notice("returned"); buttons();});
-byId("back").addEventListener("click", () => {
-  const text = "Summarize this review and suggest one next step.\n\n" + reply.value.trim();
-  if (text.length > 1200) {
-    notice("returned", "Shorten the reply by " + (text.length - 1200) + " characters to fit the follow-up prompt.");
-    return;
-  }
-  if (question.value.trim() && !confirm("Replace your Ollama prompt with a follow-up? You can edit it before sending.")) return;
-  question.value = text;
-  question.focus();
-  question.scrollTop = 0;
-  notice("returned");
-  buttons();
-});
 document.addEventListener("visibilitychange", () => {if (!document.hidden) refresh();});
 window.addEventListener("online", refresh);
 setInterval(() => {if (!document.hidden) refresh();}, 20000);
 buttons();
-refresh();
+updateMode();
+if (isPaired()) refresh();
