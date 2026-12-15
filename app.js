@@ -125,12 +125,14 @@ async function ask(url, prompt) {
     if (typeof ticket !== "string" || !/^[0-9a-f]{32}$/.test(ticket)) throw Error();
     const deadline = Date.now() + 300000;
     while (status === 202 && Date.now() < deadline) {
-      output(data.stage === "generating" ? "Generating a response…" : "Waiting for the shared model…", "waiting");
+      const message = data.stage === "generating" ? "Generating a response…" : "Waiting for the shared model…";
+      if (byId("answer").textContent !== message) output(message, "waiting");
       await wait(3000);
       try {
-        ({status, data} = await request(url + "/api/result/" + ticket));
+        ({status, data} = await request((host || url) + "/api/result/" + ticket));
       } catch {
         output("Reconnecting to your request…", "waiting");
+        refresh();
         await wait(3000);
       }
     }
@@ -155,6 +157,15 @@ async function run() {
   result = "";
   working = true;
   buttons();
+  const started = Date.now();
+  const elapsed = byId("elapsed") || element("span", "muted");
+  function tick() {
+    const s = Math.floor((Date.now() - started) / 1000);
+    elapsed.textContent = " · " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+  elapsed.hidden = false;
+  tick();
+  const clock = setInterval(tick, 1000);
   output("Sending to Ollama…", "waiting");
   try {
     const answer = await ask(host, text);
@@ -165,6 +176,8 @@ async function run() {
   } catch (error) {
     output(error instanceof ResponseError ? error.message : "The host didn’t return an answer. Check the connection before trying again.", "error");
   } finally {
+    clearInterval(clock);
+    tick();
     working = false;
     buttons();
     refresh();

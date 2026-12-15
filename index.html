@@ -10,7 +10,7 @@
   <title>Codex + Ollama · Public console</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111921'/%3E%3Cpath d='m7 9 7 7-7 7' stroke='%2395efc9' fill='none' stroke-width='3'/%3E%3Cpath d='M16 23h10' stroke='%23adbbff' stroke-width='3'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./app.css">
-  <script defer src="./app.js"></script>
+  <script defer src="./app.js?v=2"></script>
 </head>
 <body>
   <header>
@@ -40,7 +40,7 @@
           <span id="worker" class="status">Checking</span>
         </div>
         <div class="body">
-          <p class="description">Ask the local model a question about a public topic.</p>
+          <p class="description">Ask a public question. Allow a few minutes when busy.</p>
           <div class="editor">
             <label for="prompt">Prompt</label>
             <span id="count">0 / 1200</span>
@@ -51,7 +51,7 @@
             <button class="primary" id="run" disabled>Run on Ollama <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
           </div>
           <div class="editor">
-            <h3 id="answer-title">Response</h3>
+            <h3 id="answer-title">Response <span class="muted" id="elapsed" aria-live="off" hidden></span></h3>
             <button class="quiet" id="handoff" disabled>Use in ChatGPT <span aria-hidden="true">→</span></button>
           </div>
           <div class="output" id="answer" role="status" aria-labelledby="answer-title" tabindex="0" data-state="empty">Waiting for a prompt<span class="cursor" aria-hidden="true"></span></div>
