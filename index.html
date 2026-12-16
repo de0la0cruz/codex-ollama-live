@@ -9,8 +9,8 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; frame-src http://127.0.0.1:18770; connect-src 'self' https://*.app.lhr.life; base-uri 'none'; form-action 'none'">
   <title>Codex + Ollama · Public console</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111921'/%3E%3Cpath d='m7 9 7 7-7 7' stroke='%2395efc9' fill='none' stroke-width='3'/%3E%3Cpath d='M16 23h10' stroke='%23adbbff' stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./app.css?v=4">
-  <script defer src="./app.js?v=4"></script>
+  <link rel="stylesheet" href="./app.css?v=5">
+  <script defer src="./app.js?v=5"></script>
 </head>
 <body>
   <header>
@@ -80,10 +80,10 @@
           <p>On the paired Mac, enter your request in either terminal and select <b>Run both</b>.</p>
           <ol>
             <li><strong>Ollama</strong><span>Prepares a first pass with Llama 3.3 70B.</span></li>
-            <li><strong>ChatGPT</strong><span>Checks the first pass and answers in the linked Codex conversation.</span></li>
+            <li><strong>ChatGPT</strong><span>Reviews the draft if it arrives within 12 seconds. Otherwise it answers independently.</span></li>
           </ol>
           <a class="primary" href="#paired">Open both terminals →</a>
-          <p class="muted">Guest questions stay separate from the owner’s Codex chat.</p>
+          <p class="muted">A busy Codex chat uses a temporary branch. Guests have access to Ollama only.</p>
         </div>
       </section>
     </div>
@@ -97,6 +97,7 @@
         <h2 id="sessions">Paired terminals</h2>
         <span id="updated">Checking status…</span>
       </div>
+      <p class="session-note">These indicators show which terminals are open. Look in the answer panes above to see whether a model replied.</p>
       <div id="rows"></div>
     </section>
   </main>

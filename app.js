@@ -5,6 +5,7 @@ const question = byId("prompt");
 const states = {ready:"Ready", idle:"Idle", busy:"Busy", offline:"Offline"};
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 let host = "", working = false, checking = false;
+let lastTimestamp, lastChange;
 
 function notice(id, message = "") {
   const el = byId(id);
@@ -36,8 +37,8 @@ function element(tag, className, text = "") {
 function lane(isLocal, model, state) {
   const node = element("div", isLocal ? "lane local" : "lane review");
   const status = element("span", "status");
-  setStatus(status, state);
-  const name = typeof model === "string" && /^[\w.:-]{1,42}$/.test(model) ? model : "";
+  setStatus(status, state, state === "ready" ? "Open" : undefined);
+  const name = typeof model === "string" && /^[\w.: -]{1,42}$/.test(model) ? model : "";
   node.append(element("strong", "", isLocal ? "Ollama" : "GPT"), element("span", "model", name), status);
   return node;
 }
@@ -51,7 +52,7 @@ function displaySessions(data) {
     const label = "Session " + String(session.slot).padStart(2, "0");
     const divider = element("span", "link", "↔");
     divider.setAttribute("aria-hidden", "true");
-    row.append(element("span", "slot", label), lane(true, data.model, session.local), divider,
+    row.append(element("span", "slot", label), lane(true, "Llama 3.3 70B", session.local), divider,
       lane(false, session.model, session.gpt));
     entries.push(row);
   }
@@ -86,6 +87,10 @@ async function refresh() {
     const {status, data} = await request(url + "/api/status");
     if (status !== 200 || !Number.isFinite(data?.at) || !Array.isArray(data.sessions) ||
         !Object.hasOwn(states, data.ollama)) throw Error();
+    if (lastTimestamp !== data.at) {
+      lastTimestamp = data.at;
+      lastChange = Date.now();
+    } else if (Date.now() - lastChange > 120000) throw Error();
     host = data.ollama === "offline" ? "" : url;
     if (!isPaired()) setStatus(byId("live"), host ? "ready" : "busy", host ? "Live" : "Limited");
     setStatus(byId("worker"), data.ollama);
