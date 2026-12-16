@@ -5,7 +5,7 @@ const local = byId("local-prompt"), gpt = byId("gpt-prompt");
 const pane = side => side === "gpt" ? gpt : local;
 const sides = ["local","gpt"];
 const names = {local:"Ollama",gpt:"ChatGPT"};
-let solo = false, last = null;
+let solo = false, last = null, connecting = false;
 const sources = window.localSources.mount(byId("sources"),buttons);
 const provider = () => window.puter;
 const signedIn = () => !!provider()?.auth?.isSignedIn();
@@ -24,15 +24,18 @@ function notice(id, message = "") {
 function buttons() {
   for (const side of sides) {
     const q = pane(side).value;
-    byId(side+"-run").disabled = working || !q.trim() || !sources.ready() || q.length>1200;
+    byId(side+"-run").disabled = working || connecting || !q.trim() || !sources.ready() || q.length>1200;
     byId(side+"-count").textContent = q.length + " / 1200";
     byId(side+"-save").disabled = !answers[side];
   }
   byId("example").disabled = working || !!local.value.trim();
-  byId("disconnect").disabled = working;
+  byId("connect").hidden = solo || signedIn();
+  byId("connect").disabled = working || connecting || !provider()?.auth;
+  byId("connect").textContent = connecting ? "Connecting…" : "Connect Puter";
+  byId("disconnect").disabled = working || connecting;
   byId("disconnect").hidden = solo || !signedIn();
-  byId("auth").textContent = signedIn() ? "Puter connected" : provider()?.ai ? "Puter guest or sign-in" : "Puter unavailable";
-  byId("retry").hidden = solo || working || !last?.canRetry ||
+  byId("auth").textContent = signedIn() ? "Puter connected" : provider()?.ai ? "Sign in if prompted" : "Puter unavailable";
+  byId("retry").hidden = solo || working || connecting || !last?.canRetry ||
     !sources.ready() || (last.packet.excerpts || "") !== sources.selected();
 }
 
@@ -255,7 +258,8 @@ async function secondPass(run,access,draftPromise) {
   } finally {buttons();}
 }
 async function run(side,retry=false) {
-  if (working || !sources.ready() || (retry && (!last?.canRetry || solo || byId("retry").hidden))) return;
+  if (working || connecting || !sources.ready() || (retry && (!last?.canRetry || solo || byId("retry").hidden))) return;
+  notice("auth-note");
   const question=retry?last.packet.prompt:pane(side).value.trim();
   if (!question || question.length>1200) return;
   const withGPT=!solo;
@@ -307,7 +311,7 @@ async function run(side,retry=false) {
   }
 }
 function updateMode() {
-  if (working) return;
+  if (working || connecting) return;
   const wasSolo=solo;
   solo=location.hash==="#ollama-only";
   if (last && wasSolo!==solo) {
@@ -325,6 +329,7 @@ function updateMode() {
   byId("gpt-pane").hidden=solo;
   byId("intro").textContent=solo?"Ask the shared 70B worker.":"Type in either pane to run both models.";
   byId("policy").hidden=solo;
+  if (solo) notice("auth-note");
   byId("local-run").textContent=solo?"Run on Ollama":"Run both";
   byId("local-run").setAttribute("aria-label",solo?"Run on Ollama":"Run both from Ollama");
   byId("privacy").textContent="Use public material only. Your question and selected excerpts go to the shared 70B via localhost.run."+
@@ -355,7 +360,22 @@ byId("example").onclick=()=>{
   local.focus();sources.focus(local.value);buttons();
 };
 byId("gpt-retry").onclick=()=>run("gpt",true);
-byId("disconnect").onclick=()=>{provider()?.auth.signOut();buttons();};
+byId("connect").onclick=async()=>{
+  if (working || connecting || signedIn()) return;
+  connecting=true;
+  buttons();
+  notice("auth-note","Continue in the Puter window. No prompt will be sent.");
+  try {
+    await deadline(authorize(),120000,"Sign-in timed out. Use Connect Puter to try again.");
+    notice("auth-note");
+  } catch (e) {
+    notice("auth-note",e?.error==="auth_window_closed"?"Sign-in closed. Connect when you’re ready.":gptError(e));
+  } finally {
+    connecting=false;
+    updateMode();
+  }
+};
+byId("disconnect").onclick=()=>{provider()?.auth.signOut();notice("auth-note");buttons();};
 byId("provider").addEventListener("load",buttons);
 window.addEventListener("hashchange",updateMode);
 window.addEventListener("online",refresh);

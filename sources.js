@@ -46,7 +46,7 @@
     let recipients=privateView?"Ollama and your signed-in Codex chat":"the shared Ollama host and Puter/OpenAI";
     function report() {
       const n=rows.filter(r=>r.box.checked).length;
-      el("sharing").textContent=n ? n+" selected. Running sends these file names and passages to "+recipients+"." : "No excerpts selected. Only your prompt will be sent.";
+      el("sharing").textContent=n ? n+" selected. Running sends these file names and passages to "+recipients+". Uncheck them to resume automatic search." : "Check passages to include them. With no selection, only the prompt is sent.";
       changed();
     }
     function render() {
@@ -58,13 +58,16 @@
       if (!docs.length) {changed();return;}
       const override=el("query").value.trim();
       const hits=find(docs,override || prompt,+el("limit").value,!!override);
-      el("note").textContent=!hits.length?"No matching passages. Change the search terms.":hits[0].score?"Best passages by keyword. Uncheck anything you want to exclude.":"Showing file openings. No specific keyword matches yet.";
+      el("note").textContent=!hits.length?"No matching passages. Change the search terms.":hits[0].score?"Best passages by keyword. Select only what you want to send.":"Showing file openings. No specific keyword matches yet.";
       for (const item of hits) {
         const label=document.createElement("label");
         const box=document.createElement("input");
         box.type="checkbox";
         box.checked=false;
-        box.addEventListener("change",report);
+        box.addEventListener("change",()=>{
+          report();
+          if (!rows.some(r=>r.box.checked) && !override) schedule();
+        });
         const wrap=document.createElement("span");
         const name=document.createElement("strong");
         name.textContent=item.name;

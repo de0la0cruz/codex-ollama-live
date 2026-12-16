@@ -9,11 +9,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://unpkg.com/@heyputer/puter.js@2.6.5/dist/puter.cjs; style-src 'self'; img-src data:; frame-src https://puter.com; connect-src 'self' https://*.app.lhr.life https://api.puter.com wss://api.puter.com; base-uri 'none'; form-action 'none'">
   <title>ChatGPT Instant + Ollama · Public console</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111921'/%3E%3Cpath d='m7 9 7 7-7 7' stroke='%2395efc9' fill='none' stroke-width='3'/%3E%3Cpath d='M16 23h10' stroke='%23adbbff' stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./app.css?v=6">
+  <link rel="stylesheet" href="./app.css?v=7">
   <link rel="stylesheet" href="./sources.css?v=1">
   <script async crossorigin="anonymous" integrity="sha384-cxUuIyzn+eZySBzLjYzu2EPLDC3wj9mbKTQdeLvXjlhkpHME6nS7DzYsio5hj6U0" src="https://unpkg.com/@heyputer/puter.js@2.6.5/dist/puter.cjs" id="provider"></script>
-  <script defer src="./sources.js?v=1"></script>
-  <script defer src="./app.js?v=6"></script>
+  <script defer src="./sources.js?v=2"></script>
+  <script defer src="./app.js?v=7"></script>
 </head>
 <body>
   <header>
@@ -42,8 +42,10 @@
     </nav>
     <div class="hint">
       <strong id="intro">Type in either pane to run both models.</strong>
-      <span id="policy">Puter may open a temporary session or ask you to sign in. GPT uses your <a href="https://developer.puter.com/pricing/" target="_blank" rel="noopener noreferrer">Puter allowance</a>. No API key needed.</span>
+      <span id="policy">GPT uses your <a href="https://developer.puter.com/pricing/" target="_blank" rel="noopener noreferrer">Puter allowance</a>. Sign in if prompted. No API key needed.</span>
+      <button id="connect" class="quiet">Connect Puter</button>
       <button id="disconnect" class="quiet" hidden>Disconnect Puter</button>
+      <span id="auth-note" role="status" hidden></span>
     </div>
     <div id="sources"></div>
     <div class="notice" id="alert" role="status" hidden></div>
@@ -105,7 +107,7 @@
       </section>
     </div>
     <div class="retry" id="retry" hidden>
-      <span>Keep the first pass and send this same question to ChatGPT.</span>
+      <span>Retry the submitted question and selected excerpts without repeating Ollama.</span>
       <button class="primary" id="gpt-retry">Retry GPT only</button>
     </div>
     <p class="privacy" id="privacy"></p>
