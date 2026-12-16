@@ -6,18 +6,21 @@
   <meta name="color-scheme" content="dark">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; frame-src http://127.0.0.1:18770; connect-src 'self' https://*.app.lhr.life; base-uri 'none'; form-action 'none'">
-  <title>Codex + Ollama · Public console</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://unpkg.com/@heyputer/puter.js@2.6.5/dist/puter.cjs; style-src 'self'; img-src data:; frame-src https://puter.com; connect-src 'self' https://*.app.lhr.life https://api.puter.com wss://api.puter.com; base-uri 'none'; form-action 'none'">
+  <title>ChatGPT Instant + Ollama · Public console</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111921'/%3E%3Cpath d='m7 9 7 7-7 7' stroke='%2395efc9' fill='none' stroke-width='3'/%3E%3Cpath d='M16 23h10' stroke='%23adbbff' stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./app.css?v=5">
-  <script defer src="./app.js?v=5"></script>
+  <link rel="stylesheet" href="./app.css?v=6">
+  <link rel="stylesheet" href="./sources.css?v=1">
+  <script async crossorigin="anonymous" integrity="sha384-cxUuIyzn+eZySBzLjYzu2EPLDC3wj9mbKTQdeLvXjlhkpHME6nS7DzYsio5hj6U0" src="https://unpkg.com/@heyputer/puter.js@2.6.5/dist/puter.cjs" id="provider"></script>
+  <script defer src="./sources.js?v=1"></script>
+  <script defer src="./app.js?v=6"></script>
 </head>
 <body>
   <header>
     <div class="wrap bar">
       <h1>
         <svg class="logo" viewBox="0 0 36 36" aria-hidden="true"><rect x=".5" y=".5" width="35" height="35" rx="9"/><path d="m9 11 7 7-7 7"/><path d="M19 25h8"/></svg>
-        Codex <span>+</span> Ollama
+        GPT <span>+</span> Ollama
       </h1>
       <span class="label" id="mode">Public console</span>
       <div class="connection">
@@ -32,74 +35,86 @@
     <noscript>Enable JavaScript to connect to the terminals.</noscript>
     <nav aria-label="Console mode">
       <div class="switch">
-        <a id="public-link" href="#public" aria-current="page">Guest · Ollama</a>
-        <a id="paired-link" href="#paired">This Mac · Run both</a>
+        <a href="#paired" id="paired-link">Public · Run both</a>
+        <a href="#ollama-only" id="solo-link">Ollama only</a>
       </div>
-      <a id="direct" href="http://127.0.0.1:18770/pair/" target="_blank" rel="noopener noreferrer" hidden>Open directly on this Mac ↗</a>
+      <a href="./mac.html" id="direct" rel="noopener noreferrer" target="_blank">Private Mac console ↗</a>
     </nav>
-    <section id="paired" aria-label="Private paired console" hidden>
-      <p id="pair-notice" role="status" class="notice">Connecting to the Mac’s local console…</p>
-      <div id="frame-box"></div>
-    </section>
-    <div id="guest">
+    <div class="hint">
+      <strong id="intro">Type in either pane to run both models.</strong>
+      <span id="policy">Puter may open a temporary session or ask you to sign in. GPT uses your <a href="https://developer.puter.com/pricing/" target="_blank" rel="noopener noreferrer">Puter allowance</a>. No API key needed.</span>
+      <button id="disconnect" class="quiet" hidden>Disconnect Puter</button>
+    </div>
+    <div id="sources"></div>
     <div class="notice" id="alert" role="status" hidden></div>
-    <div class="panels">
-      <section class="pane local" aria-labelledby="ollama">
+    <div class="line runline">
+      <span id="progress" role="status">Ready for a question</span>
+      <span class="muted" id="elapsed"></span>
+    </div>
+    <p id="submitted" hidden></p>
+    <div class="panels" id="panels">
+      <section class="pane local" id="local-pane" aria-labelledby="local-title">
         <div class="heading">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 6 6-6 6m9 0h7"/></svg>
-          <h2 id="ollama">Ollama</h2>
+          <h2 id="local-title">Ollama</h2>
           <span class="tag">Llama 3.3 70B</span>
-          <span id="worker" class="status">Checking</span>
+          <span class="status" id="local-status" role="status">Idle</span>
         </div>
         <div class="body">
-          <p class="description">Ask a public question. Allow a few minutes when busy.</p>
+          <p class="description" id="local-info">Prepares a first pass on the shared 70B worker.</p>
           <div class="editor">
-            <label for="prompt">Prompt</label>
-            <span id="count">0 / 1200</span>
+            <label for="local-prompt">Ollama prompt</label>
+            <span class="muted" id="local-count">0 / 1200</span>
           </div>
-          <textarea id="prompt" rows="4" maxlength="1200" placeholder="What would you like to explore?" aria-describedby="privacy" autocomplete="off"></textarea>
+          <textarea id="local-prompt" rows="3" maxlength="1200" placeholder="Enter a question or task…" aria-describedby="privacy" autocomplete="off"></textarea>
           <div class="controls">
             <button class="quiet" id="example">Try an example</button>
-            <button class="primary" id="run" disabled>Run on Ollama <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+            <button class="primary" id="local-run" aria-label="Run both from Ollama" disabled>Run both</button>
           </div>
           <div class="editor">
-            <h3 id="answer-title">Response <span class="muted" id="elapsed" aria-live="off" hidden></span></h3>
-
+            <h3 id="local-heading">First pass</h3>
+            <button class="quiet" id="local-save" disabled>Save .txt</button>
           </div>
-          <div class="output" id="answer" role="status" aria-labelledby="answer-title" tabindex="0" data-state="empty">Waiting for a prompt<span class="cursor" aria-hidden="true"></span></div>
+          <div class="output" id="local-answer" role="region" aria-labelledby="local-heading" tabindex="0" data-state="empty">Waiting for a prompt</div>
         </div>
       </section>
-      <section class="pane review" aria-labelledby="chatgpt">
+      <section class="pane review" id="gpt-pane" aria-labelledby="gpt-title">
         <div class="heading">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13a5 5 0 0 1-5 5H9l-5 3V8a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5z"/></svg>
-          <h2 id="chatgpt">ChatGPT + Ollama</h2>
-          <span class="tag">Mac only</span>
+          <h2 id="gpt-title">ChatGPT</h2>
+          <span class="tag">Instant · Puter</span>
+          <span class="status" id="gpt-status" role="status">Idle</span>
         </div>
-        <div class="body intro">
-          <h3>One prompt, two answers</h3>
-          <p>On the paired Mac, enter your request in either terminal and select <b>Run both</b>.</p>
-          <ol>
-            <li><strong>Ollama</strong><span>Prepares a first pass with Llama 3.3 70B.</span></li>
-            <li><strong>ChatGPT</strong><span>Reviews the draft if it arrives within 12 seconds. Otherwise it answers independently.</span></li>
-          </ol>
-          <a class="primary" href="#paired">Open both terminals →</a>
-          <p class="muted">A busy Codex chat uses a temporary branch. Guests have access to Ollama only.</p>
+        <div class="body">
+          <p class="description" id="gpt-info">Reviews the first pass if it arrives within 12 seconds. Otherwise it answers independently.</p>
+          <div class="editor">
+            <label for="gpt-prompt">ChatGPT prompt</label>
+            <span class="muted" id="gpt-count">0 / 1200</span>
+          </div>
+          <textarea id="gpt-prompt" rows="3" maxlength="1200" placeholder="Enter a question or task…" aria-describedby="privacy" autocomplete="off"></textarea>
+          <div class="controls">
+            <span class="muted" id="auth">Checking Puter…</span>
+            <button class="primary" id="gpt-run" aria-label="Run both from ChatGPT" disabled>Run both</button>
+          </div>
+          <div class="editor">
+            <h3 id="gpt-heading">GPT answer</h3>
+            <button class="quiet" id="gpt-save" disabled>Save .txt</button>
+          </div>
+          <div class="output" id="gpt-answer" role="region" aria-labelledby="gpt-heading" tabindex="0" data-state="empty">Waiting for a prompt</div>
         </div>
       </section>
     </div>
-    <p class="privacy" id="privacy">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6zM8.5 12l2.4 2.4 4.6-5"/></svg>
-      <span>Use public topics only. Ollama prompts pass through localhost.run. Guests can’t access private chats, files or shell commands.</span>
-    </p>
+    <div class="retry" id="retry" hidden>
+      <span>Keep the first pass and send this same question to ChatGPT.</span>
+      <button class="primary" id="gpt-retry">Retry GPT only</button>
     </div>
-    <section class="pairs" aria-labelledby="sessions">
-      <div class="line">
-        <h2 id="sessions">Paired terminals</h2>
-        <span id="updated">Checking status…</span>
-      </div>
-      <p class="session-note">These indicators show which terminals are open. Look in the answer panes above to see whether a model replied.</p>
+    <p class="privacy" id="privacy"></p>
+    <details class="pairs">
+      <summary>Host terminal status</summary>
+      <div class="line"><h2>Host sessions</h2><span id="updated">Checking status…</span></div>
+      <p class="session-note">These are the host’s private terminal indicators. Your public prompt runs separately.</p>
       <div id="rows"></div>
-    </section>
+    </details>
   </main>
 </body>
 </html>
