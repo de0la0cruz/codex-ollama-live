@@ -151,7 +151,10 @@ async function ask(url, packet) {
     if (typeof ticket !== "string" || !/^[0-9a-f]{32}$/.test(ticket)) throw Error();
     const deadline = Date.now() + 300000;
     while (status === 202 && Date.now() < deadline) {
-      const message = data.stage === "generating" ? "Generating a response…" : "Waiting for the shared model…";
+      const generating=data.stage==="generating", submitted=data.stage==="submitted";
+      state("local",generating?"Generating":submitted?"Waiting":"Queued","busy");
+      const message = generating ? "Generating a response…" : submitted ?
+        "The Mac has your request. Waiting for the 70B worker’s first text…" : "Waiting for the shared model…";
       if (byId("local-answer").textContent !== message) output("local",message, "waiting");
       await wait(3000);
       try {

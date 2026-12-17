@@ -67,6 +67,7 @@
     let rows=[],prompt="",loading=false,locked=false,timer,pending=false,solo=false,serial=0;
     let recipients=privateView?"local Ollama and signed-in Codex":"the shared Ollama host and Puter/OpenAI";
     const dirSupported="webkitdirectory" in el("dir");
+    const canLink=window.isSecureContext && window.top===window && typeof window.showDirectoryPicker==="function";
     const files=()=>groups.flatMap(g=>g.docs);
     const selectedRows=()=>rows.filter(r=>r.box.checked);
     const packet=()=>selectedRows().map(r=>r.passage).join("\n\n");
@@ -125,7 +126,13 @@
         });
         remove.setAttribute("aria-label","Remove "+group.label);
         group.badge=node("span","");
-        line.append(title,info,group.badge,remove);
+        line.append(title,info,group.badge);
+        if (group.handle) {
+          const refresh=action("Refresh",()=>link(group),"src-refresh");
+          refresh.setAttribute("aria-label","Refresh "+group.label);
+          line.append(refresh);
+        }
+        line.append(remove);
         el("groups").append(line);
         const hits=find(group.docs,query || prompt,+limit.value,!!query).map(item=>({item,group}));
         if (hits.length) first.push(hits.shift());
@@ -162,10 +169,11 @@
       catch {issue("Couldn’t open this source. Check access or use Add files with downloaded text.");}
       finally { loading=false;render(); }
     }
-    async function addGroup(label,entries,stats={}) {
-      if (groups.length>=MAX_GROUPS) {issue("Eight sources are attached. Remove one to add another.");return;}
-      const group={label,docs:[],skipped:stats.skipped || 0,offline:stats.offline || 0,limited:!!stats.limited};
-      const existing=files();
+    async function addGroup(label,entries,stats={},previous=null) {
+      if (!previous && groups.length>=MAX_GROUPS) {issue("Eight sources are attached. Remove one to add another.");return;}
+      const group={label,docs:[],skipped:stats.skipped || 0,offline:stats.offline || 0,limited:!!stats.limited,handle:stats.handle};
+      const existing=groups.filter(g=>g!==previous).flatMap(g=>g.docs);
+      const excluded=new Set(previous?.docs.filter(d=>d.excluded).map(d=>d.path));
       let bytes=existing.reduce((n,d)=>n+d.size,0),processed=0;
       for await (const entry of entries) {
         if (processed++%25===0) el("summary").textContent="Reading "+label+" · "+processed;
@@ -179,11 +187,37 @@
           if (raw.includes("\u0000") || !raw.trim() || sensitive.test(raw)) {group.skipped++;continue;}
           const name=clean(f.name.replace(/[\u0000-\u001f\u007f]/g,"").slice(-80));
           const text=clean(raw);
-          group.docs.push({name,id:++serial,text,size:f.size,index:fold(text)});
+          group.docs.push({name,id:++serial,text,size:f.size,index:fold(text),path:entry.path,excluded:excluded.has(entry.path)});
           bytes+=f.size;
         } catch {group.skipped++;}
       }
-      groups.push(group);
+      if (previous) groups[groups.indexOf(previous)]=group;
+      else groups.push(group);
+    }
+    async function* linkedFiles(directory,path="",depth=0) {
+      const prefix=path+directory.name+"/";
+      if (depth>20 || skip.test(prefix)) {yield null;return;}
+      for await (const handle of directory.values()) {
+        if (handle.kind==="directory") yield* linkedFiles(handle,prefix,depth+1);
+        else yield {name:handle.name,path:prefix+handle.name,open:()=>handle.getFile()};
+      }
+    }
+    // Link a read-only directory for the current page only. Refresh is explicit
+    // so changes on disk cannot silently change the material shown for a run.
+    function link(previous=null) {
+      return load(async()=>{
+        try {
+          const handle=previous?.handle || await window.showDirectoryPicker({id:"console-folders",mode:"read"});
+          await addGroup(handle.name,linkedFiles(handle),{handle},previous);
+        } catch (e) {
+          if (e?.name!=="AbortError") issue("Can’t link that folder. Use Add folder or drag folders here.");
+        }
+      });
+    }
+    if (canLink) {
+      const button=action("Link folder",()=>link());
+      button.title="Choose a folder you can refresh while this tab stays open";
+      el("folder").after(button);
     }
     async function picked(list) {
       const byFolder=new Map();
@@ -205,12 +239,12 @@
     }
     if (!dirSupported) {
       el("folder").hidden=true;
-      el("tip").textContent="Folder picker unavailable here. Drop folders or select multiple files.";
+      if (!canLink) el("tip").textContent="Folder picker unavailable here. Drop folders or select multiple files.";
     }
     for (const pane of document.querySelectorAll(".pane")) {
       const input=pane.querySelector("textarea");
-      if (!input || !dirSupported) continue;
-      const b=action("+ Folder",()=>{api.focus(input.value);el("dir").click();},"src-shortcut");
+      if (!input || (!dirSupported && !canLink)) continue;
+      const b=action("+ Folder",()=>{api.focus(input.value);if (dirSupported) el("dir").click();else link();},"src-shortcut");
       b.setAttribute("aria-label","Attach folder from "+(pane.classList.contains("local")?"Ollama":"ChatGPT"));
       input.previousElementSibling.querySelector("label").after(b);shortcuts.push(b);
     }
