@@ -258,19 +258,20 @@ async function secondPass(run,access,draftPromise) {
   } finally {buttons();}
 }
 async function run(side,retry=false) {
-  if (working || connecting || !sources.ready() || (retry && (!last?.canRetry || solo || byId("retry").hidden))) return;
+  if (working || connecting || (retry && (!last?.canRetry || solo || byId("retry").hidden))) return;
   notice("auth-note");
   const question=retry?last.packet.prompt:pane(side).value.trim();
   if (!question || question.length>1200) return;
   const withGPT=!solo;
-  working=true;
   if (!retry) {
     const packet={prompt:question};
-    const excerpts=sources.selected();
+    const excerpts=sources.selected(question);
+    if (!sources.ready()) return;
     if (excerpts) packet.excerpts=excerpts;
     last={packet,side};
     answers.local="";
   }
+  working=true;
   last.canRetry=false;
   answers.gpt="";
   if (withGPT) byId("gpt-info").textContent="Reviews the first pass if it arrives within 12 seconds. Otherwise it answers independently.";
