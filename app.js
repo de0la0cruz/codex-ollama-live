@@ -12,7 +12,7 @@ const signedIn = () => !!provider()?.auth?.isSignedIn();
 const answers = {local:"",gpt:""};
 const states = {ready:"Ready", idle:"Idle", busy:"Busy", offline:"Offline"};
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-let host = "", working = false, checking = false;
+let host = "", working = false, checking = false, hostBusy = false;
 let lastTimestamp, lastChange;
 
 function notice(id, message = "") {
@@ -110,12 +110,13 @@ async function refresh() {
       lastChange = Date.now();
     } else if (Date.now() - lastChange > 120000) throw Error();
     host = data.ollama === "offline" ? "" : url;
-    setStatus(byId("live"),host ? "ready" : "busy",host ? "70B online" : "70B limited");
+    hostBusy=data.ollama==="busy";
+    setStatus(byId("live"),host && !hostBusy ? "ready" : "busy",hostBusy?"70B busy":host?"70B online":"70B limited");
     if (!working && !last) setStatus(byId("local-status"),data.ollama);
     notice("alert", host ? "" : "Ollama is offline. The connection will retry automatically.");
     displaySessions(data);
   } catch {
-    host = "";
+    host = "";hostBusy=false;
     setStatus(byId("live"),"offline","70B offline");
     if (!working && !last) setStatus(byId("local-status"), "offline", "Unavailable");
     notice("alert", "Can’t reach the host. Retrying automatically.");
@@ -143,6 +144,35 @@ async function ask(url, packet) {
     url=host;
   }
   if (!url) throw new ResponseError("The shared 70B host is offline. Try again when it reconnects.");
+  // Keep the unsent packet in this tab while another job or a model switch
+  // occupies the worker. Never replay a POST after an uncertain delivery.
+  if (hostBusy) {
+    const cancel=byId("cancel-wait");
+    let wake;
+    cancel.hidden=false;
+    cancel.onclick=()=>{last.cancelled=true;wake?.();};
+    try {
+      state("local","Waiting");
+      output("local","70B is busy. Keep this tab open. Your selected passages will go to Ollama automatically when it is available.","waiting");
+      while (hostBusy && !last.cancelled) {
+        await new Promise(resolve=>{
+          const timer=setTimeout(resolve,8000);
+          wake=()=>{clearTimeout(timer);resolve();};
+        });
+        if (!last.cancelled) await refresh();
+      }
+      if (last.cancelled) {
+        state("local","Cancelled","idle");
+        output("local","Cancelled before sending to Ollama. Your sources are still attached.","empty");
+        return "";
+      }
+      if (!host) throw new ResponseError("The 70B host disconnected before your request was sent. Your sources are still attached.");
+      url=host;
+    } finally {
+      cancel.hidden=true;cancel.onclick=null;
+    }
+  }
+  output("local","Sending to the shared 70B worker…","waiting");
   let {status, data} = await request(url + "/api/ask", {
     method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(packet)
   }, 90000);
@@ -227,6 +257,7 @@ async function firstPass(packet) {
   try {
     const answer=await ask(host,packet);
     answers.local=answer;
+    if (last.cancelled) return "";
     output("local",answer,"done");
     state("local","Complete","ready");
     return answer;
@@ -300,7 +331,9 @@ async function run(side,retry=false) {
     const first=retry?Promise.resolve(answers.local):firstPass(last.packet);
     const second=withGPT?secondPass(last,access,Promise.race([first,wait(12000).then(()=>"")])):null;
     await Promise.all([first,second]);
-    if (answers.local && answers.gpt && !last.partial) {
+    if (last.cancelled) {
+      status.textContent=answers.gpt?"GPT replied. Ollama wait cancelled.":"Ollama wait cancelled.";
+    } else if (answers.local && answers.gpt && !last.partial) {
       status.textContent=last.reviewed?"Both replied. GPT reviewed the first pass.":"Both replied independently.";
     } else if (solo) status.textContent=answers.local?"Ollama replied.":"Ollama could not finish.";
     else if (last.partial) status.textContent="GPT stopped at the response limit.";

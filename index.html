@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="./sources.css?v=9">
   <script async crossorigin="anonymous" integrity="sha384-cxUuIyzn+eZySBzLjYzu2EPLDC3wj9mbKTQdeLvXjlhkpHME6nS7DzYsio5hj6U0" src="https://unpkg.com/@heyputer/puter.js@2.6.5/dist/puter.cjs" id="provider"></script>
   <script defer src="./sources.js?v=9"></script>
-  <script defer src="./app.js?v=9"></script>
+  <script defer src="./app.js?v=10"></script>
 </head>
 <body>
   <header>
@@ -75,6 +75,7 @@
           </div>
           <div class="editor">
             <h3 id="local-heading">First pass</h3>
+            <button class="quiet" id="cancel-wait" hidden>Cancel 70B wait</button>
             <button class="quiet" id="local-save" disabled>Save .txt</button>
           </div>
           <div class="output" id="local-answer" role="region" aria-labelledby="local-heading" tabindex="0" data-state="empty">Waiting for a prompt</div>
