@@ -57,23 +57,48 @@ function showConnection() {
   alertUser(!llama?"Llama 70B is offline. Checking automatically.":!solo && !c.installed?
     "GPT-OSS is unavailable. The 70B worker can still answer.":"");
 }
+async function probe(url) {
+  const {status,data}=await request(url+"/api/pair/status",{},8500);
+  if (status!==200 || !Number.isFinite(data?.at) || data.gpt!=="gpt-oss:20b" ||
+      typeof data.installed!=="boolean" || !["ready","busy","idle","offline"].includes(data.ollama)) throw Error();
+  return {url,ollama:data.ollama,installed:data.installed,sections:data.sections===1,production:data.production===1};
+}
+async function verifiedRoute(route) {
+  const address=route.data?.url;
+  if (route.status!==200 || typeof address!=="string" ||
+    !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.app\.lhr\.life\/?$/.test(address)) throw Error();
+  return probe(new URL(address).origin);
+}
+const sourceRoute="https://api.github.com/repos/de0la0cruz/codex-ollama-live/contents/endpoint.json?ref=main";
+let nextLookup=0,recentRelay=null;
+async function publicConnection(){
+  try {
+    return await verifiedRoute(await request("./endpoint.json?t="+Date.now(),{},7000));
+  } catch {
+    // Pages may still be rebuilding after the relay rotated. Only query its public
+    // address document. Never forward a prompt, attachment or ticket to GitHub.
+    if (production.direct()) throw Error();
+    if (Date.now()<nextLookup) {
+      if (recentRelay) return probe(recentRelay);
+      throw Error();
+    }
+    recentRelay=null;
+    nextLookup=Date.now()+12000;
+    const route=await request(sourceRoute+"&t="+Date.now(),{headers:{Accept:"application/vnd.github.raw+json"}},7000);
+    const found=await verifiedRoute(route);
+    recentRelay=found.url;
+    return found;
+  }
+}
 async function refresh() {
   if (checking) return checking;
   byId("refresh").disabled=true;
   checking=(async()=>{
     try {
-      let url=loopback;
-      if (!production.direct()){
-        const route=await request("./endpoint.json?t="+Date.now());
-        const address=route.data?.url;
-        if (route.status!==200 || typeof address!=="string" ||
-          !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.app\.lhr\.life\/?$/.test(address)) throw Error();
-        url=new URL(address).origin;
-      }
-      const {status,data}=await request(url+"/api/pair/status");
-      if (status!==200 || !Number.isFinite(data?.at) || data.gpt!=="gpt-oss:20b" ||
-          typeof data.installed!=="boolean" || !["ready","busy","idle","offline"].includes(data.ollama)) throw Error();
-      connection={url,ollama:data.ollama,installed:data.installed,sections:data.sections===1,production:data.production===1};
+      const direct=production.direct();
+      const target=await (direct?probe(loopback):publicConnection());
+      if (production.direct()!==direct) return null;
+      connection=target;
       showConnection();
     } catch {
       connection=null;
@@ -87,7 +112,7 @@ async function refresh() {
 }
 async function beforeSend(job) {
   let c=await refresh();
-  if (c && (c.url===loopback)!==job.direct) c=await refresh();
+  if (!c || (c.url===loopback)!==job.direct) c=await refresh();
   const cancel=byId("cancel-wait");
   const reconnectUntil=Date.now()+95000;
   let wake;
