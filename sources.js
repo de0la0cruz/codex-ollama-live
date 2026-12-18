@@ -65,9 +65,10 @@
     const el=id=>target.querySelector("#src-"+id);
     const groups=[], shortcuts=[];
     let rows=[],prompt="",loading=false,locked=false,timer,pending=false,solo=false,serial=0;
-    let recipients=privateView?"local Ollama and signed-in Codex":"the shared Ollama host and Puter/OpenAI";
+    let recipients=privateView?"local Ollama and signed-in Codex":"Llama 70B and GPT-OSS";
     const dirSupported="webkitdirectory" in el("dir");
     const canLink=window.isSecureContext && window.top===window && typeof window.showDirectoryPicker==="function";
+    const attachLabel=dirSupported || canLink?"Folder":"Files";
     const files=()=>groups.flatMap(g=>g.docs);
     const selectedRows=()=>rows.filter(r=>r.box.checked);
     const packet=()=>selectedRows().map(r=>r.passage).join("\n\n");
@@ -82,14 +83,14 @@
       const selected=selectedRows();
       const used=new Set(selected.map(r=>r.group));
       const summary=count(selected.length,"passage")+" · "+packet().length.toLocaleString()+" / 5,400 characters";
-      el("route").textContent=solo?"Ollama 70B":privateView?"Ollama 70B + Codex":"Ollama 70B + ChatGPT";
+      el("route").textContent=solo?"Ollama 70B":privateView?"Ollama 70B + Codex":"Ollama 70B + GPT-OSS";
       el("preview").textContent="Review "+summary;
       for (const g of groups) {
         const n=selected.filter(r=>r.group===g).length;
         g.badge.textContent=n?count(n,"passage"):"No passages";
         g.badge.className=n?"src-yes":"src-no";
       }
-      for (const b of shortcuts) b.textContent=groups.length?"+ Folder  ·  "+count(selected.length,"passage"):"+ Folder";
+      for (const b of shortcuts) b.textContent="+ "+attachLabel+(groups.length?"  ·  "+count(selected.length,"passage"):"");
       const sharing=el("sharing");
       sharing.className=groups.length && !ready()?"src-no":"";
       if (!groups.length) sharing.textContent=(privateView?"":"Use public material only. ")+"Text, Markdown, CSV, JSON, code and subtitles · Up to 8 folders. Running sends selected excerpts and filenames to "+recipients+".";
@@ -243,9 +244,14 @@
     }
     for (const pane of document.querySelectorAll(".pane")) {
       const input=pane.querySelector("textarea");
-      if (!input || (!dirSupported && !canLink)) continue;
-      const b=action("+ Folder",()=>{api.focus(input.value);if (dirSupported) el("dir").click();else link();},"src-shortcut");
-      b.setAttribute("aria-label","Attach folder from "+(pane.classList.contains("local")?"Ollama":"ChatGPT"));
+      if (!input) continue;
+      const b=action("+ "+attachLabel,()=>{
+        api.focus(input.value);
+        if (dirSupported) el("dir").click();
+        else if (canLink) link();
+        else el("pick").click();
+      },"src-shortcut");
+      b.setAttribute("aria-label","Attach "+attachLabel.toLowerCase()+" from "+(pane.classList.contains("local")?"Ollama":privateView?"ChatGPT":"GPT-OSS"));
       input.previousElementSibling.querySelector("label").after(b);shortcuts.push(b);
     }
     async function* walk(entry,path="",depth=0) {
@@ -350,7 +356,7 @@
         prompt=value.trim();
         if (!loading && !el("query").value.trim()) schedule();
       },
-      to(value) {recipients=value;solo=!privateView && !value.includes("Puter");report();},
+      to(value,one=false) {recipients=value;solo=one;report();},
       ready,
       lock(flag) {if (locked!==flag) {locked=flag;disable();}},
       selected(value) {

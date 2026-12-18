@@ -6,21 +6,20 @@
   <meta name="color-scheme" content="dark">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://unpkg.com/@heyputer/puter.js@2.6.5/dist/puter.cjs; style-src 'self'; img-src data:; frame-src https://puter.com; connect-src 'self' https://*.app.lhr.life https://api.puter.com wss://api.puter.com; base-uri 'none'; form-action 'none'">
-  <title>ChatGPT Instant + Ollama · Public console</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self' https://*.app.lhr.life; base-uri 'none'; form-action 'none'">
+  <title>GPT-OSS + Ollama · Public console</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111921'/%3E%3Cpath d='m7 9 7 7-7 7' stroke='%2395efc9' fill='none' stroke-width='3'/%3E%3Cpath d='M16 23h10' stroke='%23adbbff' stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./app.css?v=7">
-  <link rel="stylesheet" href="./sources.css?v=9">
-  <script async crossorigin="anonymous" integrity="sha384-cxUuIyzn+eZySBzLjYzu2EPLDC3wj9mbKTQdeLvXjlhkpHME6nS7DzYsio5hj6U0" src="https://unpkg.com/@heyputer/puter.js@2.6.5/dist/puter.cjs" id="provider"></script>
-  <script defer src="./sources.js?v=9"></script>
-  <script defer src="./app.js?v=10"></script>
+  <link rel="stylesheet" href="./app.css?v=11">
+  <link rel="stylesheet" href="./sources.css?v=11">
+  <script defer src="./sources.js?v=11"></script>
+  <script defer src="./app.js?v=11"></script>
 </head>
 <body>
   <header>
     <div class="wrap bar">
       <h1>
         <svg class="logo" viewBox="0 0 36 36" aria-hidden="true"><rect x=".5" y=".5" width="35" height="35" rx="9"/><path d="m9 11 7 7-7 7"/><path d="M19 25h8"/></svg>
-        GPT <span>+</span> Ollama
+        Ollama <span>+</span> GPT-OSS
       </h1>
       <span class="label" id="mode">Public console</span>
       <div class="connection">
@@ -38,14 +37,11 @@
         <a href="#paired" id="paired-link">Public · Run both</a>
         <a href="#ollama-only" id="solo-link">Ollama only</a>
       </div>
-      <a href="./mac.html" id="direct" rel="noopener noreferrer" target="_blank">Private Mac console ↗</a>
+      <a href="./mac.html" id="direct" rel="noopener noreferrer" target="_blank">Private Mac console</a>
     </nav>
     <div class="hint">
       <strong id="intro">Type in either pane to run both models.</strong>
-      <span id="policy">GPT uses your <a href="https://developer.puter.com/pricing/" target="_blank" rel="noopener noreferrer">Puter allowance</a>. Sign in if prompted. No API key needed.</span>
-      <button id="connect" class="quiet">Connect Puter</button>
-      <button id="disconnect" class="quiet" hidden>Disconnect Puter</button>
-      <span id="auth-note" role="status" hidden></span>
+      <span id="policy">No login or API key. Both models run on the shared Mac.</span>
     </div>
     <div id="sources"></div>
     <div class="notice" id="alert" role="status" hidden></div>
@@ -63,7 +59,7 @@
           <span class="status" id="local-status" role="status">Idle</span>
         </div>
         <div class="body">
-          <p class="description" id="local-info">Prepares a first pass on the shared 70B worker.</p>
+          <p class="description" id="local-info">Reads the question and selected passages to draft the first answer.</p>
           <div class="editor">
             <label for="local-prompt">Ollama prompt</label>
             <span class="muted" id="local-count">0 / 1200</span>
@@ -75,7 +71,7 @@
           </div>
           <div class="editor">
             <h3 id="local-heading">First pass</h3>
-            <button class="quiet" id="cancel-wait" hidden>Cancel 70B wait</button>
+            <button class="quiet" id="cancel-wait" hidden>Cancel wait</button>
             <button class="quiet" id="local-save" disabled>Save .txt</button>
           </div>
           <div class="output" id="local-answer" role="region" aria-labelledby="local-heading" tabindex="0" data-state="empty">Waiting for a prompt</div>
@@ -84,40 +80,30 @@
       <section class="pane review" id="gpt-pane" aria-labelledby="gpt-title">
         <div class="heading">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13a5 5 0 0 1-5 5H9l-5 3V8a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5z"/></svg>
-          <h2 id="gpt-title">ChatGPT</h2>
-          <span class="tag">Instant · Puter</span>
+          <h2 id="gpt-title">GPT-OSS</h2>
+          <span class="tag">OpenAI · 20B</span>
           <span class="status" id="gpt-status" role="status">Idle</span>
         </div>
         <div class="body">
-          <p class="description" id="gpt-info">Reviews the first pass if it arrives within 12 seconds. Otherwise it answers independently.</p>
+          <p class="description" id="gpt-info">Checks the first pass against your sources, or answers independently after 14 seconds.</p>
           <div class="editor">
-            <label for="gpt-prompt">ChatGPT prompt</label>
+            <label for="gpt-prompt">GPT-OSS prompt</label>
             <span class="muted" id="gpt-count">0 / 1200</span>
           </div>
           <textarea id="gpt-prompt" rows="3" maxlength="1200" placeholder="Enter a question or task…" aria-describedby="privacy" autocomplete="off"></textarea>
           <div class="controls">
-            <span class="muted" id="auth">Checking Puter…</span>
-            <button class="primary" id="gpt-run" aria-label="Run both from ChatGPT" disabled>Run both</button>
+            <span class="muted">⌘ or Ctrl + Enter</span>
+            <button class="primary" id="gpt-run" aria-label="Run both from GPT-OSS" disabled>Run both</button>
           </div>
           <div class="editor">
-            <h3 id="gpt-heading">GPT answer</h3>
+            <h3 id="gpt-heading">GPT-OSS answer</h3>
             <button class="quiet" id="gpt-save" disabled>Save .txt</button>
           </div>
           <div class="output" id="gpt-answer" role="region" aria-labelledby="gpt-heading" tabindex="0" data-state="empty">Waiting for a prompt</div>
         </div>
       </section>
     </div>
-    <div class="retry" id="retry" hidden>
-      <span>Retry the submitted question and selected excerpts without repeating Ollama.</span>
-      <button class="primary" id="gpt-retry">Retry GPT only</button>
-    </div>
     <p class="privacy" id="privacy"></p>
-    <details class="pairs">
-      <summary>Host terminal status</summary>
-      <div class="line"><h2>Host sessions</h2><span id="updated">Checking status…</span></div>
-      <p class="session-note">These are the host’s private terminal indicators. Your public prompt runs separately.</p>
-      <div id="rows"></div>
-    </details>
   </main>
 </body>
 </html>
