@@ -6,15 +6,16 @@
   <meta name="color-scheme" content="dark">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self' https://*.app.lhr.life; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self' https://*.app.lhr.life http://127.0.0.1:18769; base-uri 'none'; form-action 'none'">
   <title>GPT-OSS + Ollama · Public console</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111921'/%3E%3Cpath d='m7 9 7 7-7 7' stroke='%2395efc9' fill='none' stroke-width='3'/%3E%3Cpath d='M16 23h10' stroke='%23adbbff' stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./app.css?v=12">
-  <link rel="stylesheet" href="./sources.css?v=12">
-  <script defer src="./sources.js?v=12"></script>
-  <script defer src="./sections.js?v=12"></script>
-  <script defer src="./chat.js?v=12"></script>
-  <script defer src="./app.js?v=12"></script>
+  <link rel="stylesheet" href="./app.css?v=13">
+  <link rel="stylesheet" href="./sources.css?v=13">
+  <script defer src="./sources.js?v=13"></script>
+  <script defer src="./sections.js?v=13"></script>
+  <script defer src="./chat.js?v=13"></script>
+  <script defer src="./production.js?v=13"></script>
+  <script defer src="./app.js?v=13"></script>
 </head>
 <body>
   <header>
@@ -69,11 +70,18 @@
         </div>
       </div>
       <div class="body">
+        <div class="production-settings">
+          <label class="chat-toggle"><input type="checkbox" id="use-cloud" checked>80% local · 20% cloud</label>
+          <label class="words-label">Word target <input type="number" id="words" inputmode="numeric" placeholder="Auto" min="1" step="1"></label>
+          <label class="chat-toggle"><input type="checkbox" id="this-mac">Direct to this Mac</label>
+        </div>
+        <p id="production-help">Four local calls and one community Llama call per research cycle. File reading and extended writing add local calls. Leave the word target blank to let the question and available context guide length.</p>
+        <p id="cloud-privacy">Public questions only. AI Horde workers and search services may see your question. Files and chat history stay out of cloud requests. <a href="https://aihorde.net/terms/" target="_blank" rel="noreferrer">Terms</a> · <a href="https://aihorde.net/privacy/" target="_blank" rel="noreferrer">Privacy</a></p>
         <div class="editor">
           <label for="chat-prompt">Shared prompt</label>
           <span class="muted" id="chat-count">0 / 1200</span>
         </div>
-        <textarea id="chat-prompt" rows="2" maxlength="1200" placeholder="Ask both models…" aria-describedby="chat-note privacy" autocomplete="off"></textarea>
+        <textarea id="chat-prompt" rows="2" maxlength="1200" placeholder="Ask both models…" aria-describedby="chat-note privacy production-help cloud-privacy" autocomplete="off"></textarea>
         <div class="controls">
           <label class="chat-toggle"><input type="checkbox" id="chat-include" checked> Include recent chat</label>
           <button type="button" class="primary" id="chat-run" aria-label="Run both from Shared chat" disabled>Run both

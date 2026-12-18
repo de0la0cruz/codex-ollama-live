@@ -5,6 +5,7 @@ const input=side=>byId(side+"-prompt");
 const answers={local:"",gpt:""};
 const sources=window.localSources.mount(byId("sources"),buttons);
 const chat=window.sharedChat.mount(()=>run("chat"),value=>{sources.focus(value);buttons();});
+const production=window.production,loopback="http://127.0.0.1:18769";
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let solo=false, inChat=false, working=false, connection=null, checking=null, last=null;
 class ResponseError extends Error {}
@@ -61,21 +62,24 @@ async function refresh() {
   byId("refresh").disabled=true;
   checking=(async()=>{
     try {
-      const route=await request("./endpoint.json?t="+Date.now());
-      const address=route.data?.url;
-      if (route.status!==200 || typeof address!=="string" ||
-        !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.app\.lhr\.life\/?$/.test(address)) throw Error();
-      const url=new URL(address).origin;
+      let url=loopback;
+      if (!inChat || !production.direct()){
+        const route=await request("./endpoint.json?t="+Date.now());
+        const address=route.data?.url;
+        if (route.status!==200 || typeof address!=="string" ||
+          !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.app\.lhr\.life\/?$/.test(address)) throw Error();
+        url=new URL(address).origin;
+      }
       const {status,data}=await request(url+"/api/pair/status");
       if (status!==200 || !Number.isFinite(data?.at) || data.gpt!=="gpt-oss:20b" ||
           typeof data.installed!=="boolean" || !["ready","busy","idle","offline"].includes(data.ollama)) throw Error();
-      connection={url,ollama:data.ollama,installed:data.installed,sections:data.sections===1};
+      connection={url,ollama:data.ollama,installed:data.installed,sections:data.sections===1,production:data.production===1};
       showConnection();
     } catch {
       connection=null;
       state("host","Disconnected","offline");
       if (!working && !last) for (const s of sides) state(s,"Unavailable","offline");
-      alertUser("Can’t reach the shared Mac. Checking again automatically.");
+      alertUser(inChat && production.direct()?"Direct connection unavailable. Allow local network access on the host Mac or turn off Direct to this Mac for public material.":"Can’t reach the shared Mac. Checking again automatically.");
     } finally {byId("refresh").disabled=false;}
     return connection;
   })();
@@ -83,6 +87,7 @@ async function refresh() {
 }
 async function beforeSend(job) {
   let c=await refresh();
+  if (c && (c.url===loopback)!==job.direct) c=await refresh();
   const cancel=byId("cancel-wait");
   const reconnectUntil=Date.now()+95000;
   let wake;
@@ -104,6 +109,8 @@ async function beforeSend(job) {
       throw new ResponseError("The host is offline. This section was not submitted. Your sources are still attached.");
     }
     if ((job.multi || job.packet.history) && !c.sections) throw new ResponseError("The server needs the full-file update. No data was sent.");
+    if ((c.url===loopback)!==job.direct) throw new ResponseError("Connection changed. No additional data was sent.");
+    if (job.packet.production && !c.production) throw new ResponseError("This connection does not support production yet.");
     return c.url;
   } finally {cancel.hidden=true;cancel.onclick=null;}
 }
@@ -131,7 +138,7 @@ function renderPair(job,data) {
     state(side,error?"Failed":partial?"Partial":job.interim?"Reading":done?review?"Reviewed":"Complete":writing?"Writing":
       review?"Reviewing":"Waiting",done?"ready":error?"offline":"busy");
     const shown=text || (error?part.error || "No reply received.":detail);
-    if (job.chat) chat.reply(side,shown,job.interim && !error && !partial?"submitted":part.state);
+    if (job.chat) chat.reply(side,job.interim && !error?detail:shown,job.interim && !error && !partial?"submitted":part.state);
     output(side,shown,
       error?"error":text?"done":"waiting");
     if (error || partial) byId(side+"-info").textContent=partial?"Response limit reached. The text below is partial.":
@@ -153,12 +160,30 @@ async function send(job,url) {
   const path=job.solo?"/api/ask":"/api/pair";
   let {status,data}=await request(url+path,{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify(job.packet)},30000);
-  if (status===429 && job.multi && data?.retry===60) return false;
+  if (status===429 && (job.multi || job.chat) && data?.retry===60) return false;
   if (status===202) {
     const ticket=data?.ticket;
     if (typeof ticket!=="string" || !/^[0-9a-f]{32}$/.test(ticket)) throw Error();
-    const deadline=Date.now()+460000;
+    let deadline=Date.now()+460000;
+    if (job.packet.production){
+      const stop=byId("cancel-wait");
+      stop.hidden=false;stop.textContent="Stop production";
+      stop.onclick=async()=>{
+        if(job.stopping)return;
+        job.stopping=true;
+        try{
+          const host=job.direct?loopback:(connection?.url || url);
+          const result=await request(host+"/api/stop",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ticket})});
+          if (!result.data.stopped) throw Error();
+          stop.hidden=true;byId("progress").textContent="Stop requested…";
+        }catch{job.stopping=false;byId("progress").textContent="Stop could not be confirmed. Try again.";}
+      };
+    }
     while (status===202 && Date.now()<deadline) {
+      if (job.packet.production && data.stage==="production") {
+        byId("progress").textContent=job.stopping?"Stop requested…":data.message;
+        if (data.context) production.status(data.context);
+      }
       if (!job.solo) renderPair(job,data);
       else {
         const writing=data.stage==="generating";
@@ -168,7 +193,8 @@ async function send(job,url) {
       }
       await wait(1700);
       try {
-        const result=await request((connection?.url || url)+"/api/result/"+ticket);
+        const result=await request((job.direct?loopback:connection?.url || url)+"/api/result/"+ticket);
+        if (job.packet.production && result.status===202) deadline=Date.now()+460000;
         if ([502,503,504].includes(result.status) && !result.data?.error) throw Error();
         ({status,data}=result);
       } catch {
@@ -190,6 +216,13 @@ async function send(job,url) {
       throw new ResponseError("The server did not confirm the section. The request was not repeated.");
     renderPair(job,data);
     if (!sides.every(s=>job.finished[s])) throw Error();
+    if(job.packet.production){
+      if(!data.routing)throw new ResponseError("The research cycle could not be verified.");
+      production.display(data,job.packet.prompt);
+      byId("progress").textContent=data.documentError || (data.document?
+        "Complete · "+data.document.words.toLocaleString()+" words verified. See the TL;DR below.":
+        data.routing.cloud?"Both replied with cloud context.":"Both replied using local models.");
+    }
   }
   return true;
 }
@@ -229,6 +262,8 @@ async function run(side) {
   if (working || (solo && side!=="local") || (side==="chat")!==inChat) return;
   const question=(inChat?chat.value():input(side).value).trim();
   if (!question || question.length>1200 || !sources.ready()) return;
+  const options=inChat?production.selection():null;
+  if (inChat && !options) return;
   const stats=sources.stats();
   const parts=window.folderSections(sources.included());
   if (parts.reduce((sum,p)=>sum+p.characters,0)!==stats.characters) {
@@ -236,10 +271,10 @@ async function run(side) {
   }
   if (!parts.length) parts.push({characters:0});
   const history=inChat?chat.context():"";
-  const job={solo,chat:inChat,stats,total:parts.length,multi:parts.length>1,finished:{},
+  const job={solo,chat:inChat,direct:inChat && production.direct(),stats,total:parts.length,multi:parts.length>1,finished:{},
     cancelled:false,complete:0,read:0,index:0};
   working=true;last=true;
-  if (inChat) chat.begin(question,stats);
+  if (inChat) {production.lock(true);chat.begin(question,stats);}
   descriptions();
   const active=solo?["local"]:sides;
   for (const s of active) {
@@ -264,6 +299,7 @@ async function run(side) {
       job.interim=index+1<parts.length;
       job.finished={};
       job.packet={prompt:question,...notes};
+      if (options && !job.interim) job.packet.production=options;
       if (history) job.packet.history=history;
       if (part.excerpts) job.packet.excerpts=part.excerpts;
       if (job.multi) Object.assign(job.packet,{section:index+1,sections:parts.length});
@@ -318,7 +354,7 @@ async function run(side) {
   } finally {
     stop.hidden=true;stop.onclick=null;stop.textContent="Cancel wait";
     clearInterval(timer);tick();working=false;coverage(job);
-    if (job.chat) chat.finish();
+    if (job.chat) {chat.finish();production.lock(false);}
     sources.lock(false);buttons();updateMode();refresh();
   }
 }
@@ -344,10 +380,10 @@ function updateMode() {
   byId("panels").classList.toggle("solo",solo);
   byId("gpt-pane").hidden=solo;
   byId("intro").textContent=solo?"Ask Llama 3.3 70B.":inChat?"One conversation, two replies.":"Start in either pane to run both models.";
-  byId("policy").textContent=solo?"No sign-in or key required.":"No sign-in or key. Both models run on the shared Mac.";
+  byId("policy").textContent=inChat?"No visitor login or key. Choose local or hybrid research.":solo?"No sign-in or key required.":"No sign-in or key. Both models run on the shared Mac.";
   byId("local-run").textContent=solo?"Run on Ollama":"Run both";
   byId("local-run").setAttribute("aria-label",solo?"Run on Ollama":"Run both from Ollama");
-  byId("privacy").textContent="Use public material only. Your question, checked filenames and full text travel to the shared Mac through localhost.run. "+
+  byId("privacy").textContent=(inChat && production.direct()?"Direct mode sends checked files only to the model service on this Mac. ":"Use public material only. Your question, checked filenames and full text travel to the shared Mac through localhost.run. ")+
     (solo?"":"Both models read files in sections and carry forward their own notes. GPT-OSS runs locally, separate from hosted ChatGPT. ")+
     "This service has no access to your private Codex chats or unselected files.";
   sources.to(solo?"Llama 70B":"Llama 70B and GPT-OSS",solo);
@@ -369,6 +405,7 @@ for (const s of sides) {
   };
 }
 byId("refresh").onclick=refresh;
+byId("this-mac").onchange=async()=>{updateMode();if(checking)await checking;await refresh();};
 byId("example").onclick=()=>{
   input("local").value=sources.stats().files?"Summarize each selected source in one sentence. Cite its number.":
     "How would you explain a tide to someone who has never seen the ocean?";
