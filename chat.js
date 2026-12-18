@@ -55,7 +55,7 @@ window.sharedChat=(()=>{
     buttons();
     return api;
   }
-  function begin(question,stats) {
+  function begin(question,stats,direct=false) {
     empty.hidden=true;
     const article=add(log,"article","","chat-turn");
     const ask=add(article,"div","","chat-question");
@@ -63,7 +63,7 @@ window.sharedChat=(()=>{
     if (stats?.files) add(who,"span",stats.files+(stats.files===1?" file":" files")+" · "+
       stats.characters.toLocaleString()+" characters","muted");
     add(ask,"p",question);
-    current={question,parts:{}};
+    current={question,direct,parts:{}};
     for (const side of Object.keys(actors)) {
       const box=add(article,"div","","chat-answer "+(side==="local"?"local":"review"));
       const title=add(box,"h3",actors[side]);
@@ -101,10 +101,12 @@ window.sharedChat=(()=>{
     }
     return lines.join("\n");
   }
-  function context() {
+  function context(direct=false) {
     if (!include.checked) return "";
     let value="";
-    for (const turn of recent) {
+    for (const entry of recent) {
+      if (entry.direct!==direct) continue;
+      const turn=entry.text;
       const next=value ? turn+"\n\n"+value : turn;
       if (next.length>1000) break;
       value=next;
@@ -121,7 +123,7 @@ window.sharedChat=(()=>{
       else if (!["error","partial"].includes(state)) reply(side,body.textContent || "No answer received.","error");
     }
     if (parts.length>1) {
-      recent.unshift(compact(parts));
+      recent.unshift({direct:current.direct,text:compact(parts)});
       recent=recent.slice(0,8);
       prompt.placeholder="Ask a follow-up…";
     } else {

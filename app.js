@@ -63,7 +63,7 @@ async function refresh() {
   checking=(async()=>{
     try {
       let url=loopback;
-      if (!inChat || !production.direct()){
+      if (!production.direct()){
         const route=await request("./endpoint.json?t="+Date.now());
         const address=route.data?.url;
         if (route.status!==200 || typeof address!=="string" ||
@@ -79,7 +79,7 @@ async function refresh() {
       connection=null;
       state("host","Disconnected","offline");
       if (!working && !last) for (const s of sides) state(s,"Unavailable","offline");
-      alertUser(inChat && production.direct()?"Direct connection unavailable. Allow local network access on the host Mac or turn off Direct to this Mac for public material.":"Can’t reach the shared Mac. Checking again automatically.");
+      alertUser(production.direct()?"Direct connection unavailable. Allow local network access on the host Mac or turn off Direct to this Mac for public material.":"Can’t reach the shared Mac. Checking again automatically.");
     } finally {byId("refresh").disabled=false;}
     return connection;
   })();
@@ -270,11 +270,12 @@ async function run(side) {
     alertUser("The selection changed. Review the files before sending.");return;
   }
   if (!parts.length) parts.push({characters:0});
-  const history=inChat?chat.context():"";
-  const job={solo,chat:inChat,direct:inChat && production.direct(),stats,total:parts.length,multi:parts.length>1,finished:{},
+  const history=inChat?chat.context(production.direct()):"";
+  const job={solo,chat:inChat,direct:production.direct(),stats,total:parts.length,multi:parts.length>1,finished:{},
     cancelled:false,complete:0,read:0,index:0};
   working=true;last=true;
-  if (inChat) {production.lock(true);chat.begin(question,stats);}
+  production.lock(true);
+  if (inChat) chat.begin(question,stats,job.direct);
   descriptions();
   const active=solo?["local"]:sides;
   for (const s of active) {
@@ -354,7 +355,8 @@ async function run(side) {
   } finally {
     stop.hidden=true;stop.onclick=null;stop.textContent="Cancel wait";
     clearInterval(timer);tick();working=false;coverage(job);
-    if (job.chat) {chat.finish();production.lock(false);}
+    if (job.chat) chat.finish();
+    production.lock(false);
     sources.lock(false);buttons();updateMode();refresh();
   }
 }
@@ -383,10 +385,13 @@ function updateMode() {
   byId("policy").textContent=inChat?"No visitor login or key. Choose local or hybrid research.":solo?"No sign-in or key required.":"No sign-in or key. Both models run on the shared Mac.";
   byId("local-run").textContent=solo?"Run on Ollama":"Run both";
   byId("local-run").setAttribute("aria-label",solo?"Run on Ollama":"Run both from Ollama");
-  byId("privacy").textContent=(inChat && production.direct()?"Direct mode sends checked files only to the model service on this Mac. ":"Use public material only. Your question, checked filenames and full text travel to the shared Mac through localhost.run. ")+
+  byId("privacy").textContent=(production.direct()?"Direct mode sends checked files only to the model service on this Mac. ":"Use public material only. Your question, checked filenames and full text travel to the shared Mac through localhost.run. ")+
     (solo?"":"Both models read files in sections and carry forward their own notes. GPT-OSS runs locally, separate from hosted ChatGPT. ")+
     "This service has no access to your private Codex chats or unselected files.";
-  sources.to(solo?"Llama 70B":"Llama 70B and GPT-OSS",solo);
+  sources.to(solo?"Llama 70B":"Llama 70B and GPT-OSS",solo,production.direct());
+  byId("route-help").textContent=production.direct()?
+    "On this Mac, allow local network access. Turning Direct off detaches files and keeps direct history private.":
+    "For the host Mac only. Visitors can leave this off.";
   showConnection();buttons();
 }
 for (const s of sides) {
@@ -405,7 +410,19 @@ for (const s of sides) {
   };
 }
 byId("refresh").onclick=refresh;
-byId("this-mac").onchange=async()=>{updateMode();if(checking)await checking;await refresh();};
+byId("this-mac").onchange=async()=>{
+  const toggle=byId("this-mac");
+  if (!toggle.checked && !sources.leaveDirect()) {
+    toggle.checked=true;
+    byId("route-help").textContent="Finish loading files before turning off Direct.";
+    return;
+  }
+  connection=null;
+  state("host","Checking…");
+  updateMode();
+  if(checking) await checking;
+  await refresh();
+};
 byId("example").onclick=()=>{
   input("local").value=sources.stats().files?"Summarize each selected source in one sentence. Cite its number.":
     "How would you explain a tide to someone who has never seen the ocean?";

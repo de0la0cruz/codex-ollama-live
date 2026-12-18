@@ -259,3 +259,6 @@ iframe {display:block;border:0;width:100%;height:755px;color-scheme:dark}
 .prod-block details {margin-top:10px}
 #chat-log:has(.prod-block){max-height:55vh}
 @media(max-width:670px){.production-settings{padding:10px;gap:10px}#words{font-size:16px}.prod-block{padding:11px}}
+
+.route-picker {display:flex; gap:6px 16px; align-items:center; flex-wrap:wrap; margin:12px 0}
+.route-picker .muted {font:inherit; font-size:.82rem; line-height:1.45}

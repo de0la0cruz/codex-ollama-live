@@ -9,13 +9,13 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self' https://*.app.lhr.life http://127.0.0.1:18769; base-uri 'none'; form-action 'none'">
   <title>GPT-OSS + Ollama · Public console</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111921'/%3E%3Cpath d='m7 9 7 7-7 7' stroke='%2395efc9' fill='none' stroke-width='3'/%3E%3Cpath d='M16 23h10' stroke='%23adbbff' stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./app.css?v=13">
-  <link rel="stylesheet" href="./sources.css?v=13">
-  <script defer src="./sources.js?v=13"></script>
-  <script defer src="./sections.js?v=13"></script>
-  <script defer src="./chat.js?v=13"></script>
-  <script defer src="./production.js?v=13"></script>
-  <script defer src="./app.js?v=13"></script>
+  <link rel="stylesheet" href="./app.css?v=14">
+  <link rel="stylesheet" href="./sources.css?v=14">
+  <script defer src="./sources.js?v=14"></script>
+  <script defer src="./sections.js?v=14"></script>
+  <script defer src="./chat.js?v=14"></script>
+  <script defer src="./production.js?v=14"></script>
+  <script defer src="./app.js?v=14"></script>
 </head>
 <body>
   <header>
@@ -47,6 +47,10 @@
       <strong id="intro">Type in either pane to run both models.</strong>
       <span id="policy">No login or API key. Both models run on the shared Mac.</span>
     </div>
+    <div class="route-picker">
+      <label class="chat-toggle"><input type="checkbox" id="this-mac" autocomplete="off" aria-describedby="route-help">Direct to this Mac</label>
+      <span id="route-help" role="status" class="muted">For the host Mac only. Visitors can leave this off.</span>
+    </div>
     <div id="sources"></div>
     <div class="notice" id="alert" role="status" hidden></div>
     <div class="line runline">
@@ -73,7 +77,6 @@
         <div class="production-settings">
           <label class="chat-toggle"><input type="checkbox" id="use-cloud" checked>80% local · 20% cloud</label>
           <label class="words-label">Word target <input type="number" id="words" inputmode="numeric" placeholder="Auto" min="1" step="1"></label>
-          <label class="chat-toggle"><input type="checkbox" id="this-mac">Direct to this Mac</label>
         </div>
         <p id="production-help">Four local calls and one community Llama call per research cycle. File reading and extended writing add local calls. Leave the word target blank to let the question and available context guide length.</p>
         <p id="cloud-privacy">Public questions only. AI Horde workers and search services may see your question. Files and chat history stay out of cloud requests. <a href="https://aihorde.net/terms/" target="_blank" rel="noreferrer">Terms</a> · <a href="https://aihorde.net/privacy/" target="_blank" rel="noreferrer">Privacy</a></p>

@@ -54,7 +54,7 @@
       '<div id="src-sharing" role="status"></div>';
     const el=id=>target.querySelector("#src-"+id);
     const groups=[], shortcuts=[];
-    let rows=[],shown=0,loading=false,locked=false,timer,solo=false,serial=0;
+    let rows=[],shown=0,loading=false,locked=false,timer,solo=false,serial=0,direct=false;
     let recipients=privateView?"local Ollama and signed-in Codex":"Llama 70B and GPT-OSS";
     const dirSupported="webkitdirectory" in el("dir");
     const canLink=window.isSecureContext && window.top===window && typeof window.showDirectoryPicker==="function";
@@ -97,12 +97,12 @@
       const sharing=el("sharing");
       sharing.className=groups.length && !ready()?"src-no":"";
       const limits="Up to 8 folders, 1,600 text files, 2 MB each and 48 MB total.";
-      if (!groups.length) sharing.textContent=(privateView?"":"Use public material only. ")+limits+" Run sends the full text and name of each checked file to "+recipients+".";
+      if (!groups.length) sharing.textContent=(privateView?"":direct?"Direct to this Mac. ":"Use public material only. ")+limits+" Run sends the full text and name of each checked file to "+recipients+".";
       else if (groups.some(g=>g.limited)) sharing.textContent="A folder could only be read in part. Remove it and attach a smaller selection. "+limits;
       else if (groups.some(g=>!g.docs.length)) sharing.textContent="Remove unreadable sources to run. Choose downloaded text files up to 2 MB each.";
       else if (!selected.files) sharing.textContent="No files selected. Check at least one file or clear the sources to run.";
       else sharing.textContent=(selected.folders<groups.length?selected.folders+" of "+groups.length+" sources included. ":"")+
-        (privateView?"":"Public material only. ")+"Run sends the full text and name of every checked file to "+recipients+". Large folders take longer.";
+        (privateView?"":direct?"Direct to this Mac. ":"Public material only. ")+"Run sends the full text and name of every checked file to "+recipients+". Large folders take longer.";
       if (groups.some(g=>g.skipped || g.offline)) sharing.append(" Skips include hidden, unsupported, sensitive-looking, empty or unreadable files and files over 2 MB.");
     }
     function render() {
@@ -370,7 +370,15 @@
     const api={
       // Focusing or editing a different prompt cannot change the checked files.
       focus() {},
-      to(value,one=false) {recipients=value;solo=one;report();},
+      to(value,one=false,onMac=false) {recipients=value;solo=one;direct=onMac;report();},
+      leaveDirect() {
+        if (loading || locked) return false;
+        if (groups.length) {
+          el("clear").onclick();
+          issue("Direct files detached. Add only public material for the shared connection.");
+        }
+        return true;
+      },
       ready,stats,included,
       lock(flag) {if (locked!==flag) {locked=flag;disable();}},
       selected:packet
