@@ -4,11 +4,13 @@ const sides=["local","gpt"], names={local:"Ollama",gpt:"GPT-OSS"};
 const input=side=>byId(side+"-prompt");
 const answers={local:"",gpt:""};
 const sources=window.localSources.mount(byId("sources"),buttons);
+const chat=window.sharedChat.mount(()=>run("chat"),value=>{sources.focus(value);buttons();});
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-let solo=false, working=false, connection=null, checking=null, last=null;
+let solo=false, inChat=false, working=false, connection=null, checking=null, last=null;
 class ResponseError extends Error {}
 
 function buttons() {
+  chat.buttons(working || !sources.ready());
   for (const s of sides) {
     const q=input(s).value;
     byId(s+"-run").disabled=working || !q.trim() || !sources.ready() || q.length>1200;
@@ -67,7 +69,7 @@ async function refresh() {
       const {status,data}=await request(url+"/api/pair/status");
       if (status!==200 || !Number.isFinite(data?.at) || data.gpt!=="gpt-oss:20b" ||
           typeof data.installed!=="boolean" || !["ready","busy","idle","offline"].includes(data.ollama)) throw Error();
-      connection={url,ollama:data.ollama,installed:data.installed};
+      connection={url,ollama:data.ollama,installed:data.installed,sections:data.sections===1};
       showConnection();
     } catch {
       connection=null;
@@ -85,10 +87,11 @@ async function beforeSend(job) {
   const reconnectUntil=Date.now()+95000;
   let wake;
   try {
-    while ((c?.ollama==="busy" || (!c && Date.now()<reconnectUntil)) && !job.cancelled) {
+    while ((c?.ollama==="busy" || ((!c || (job.multi && (!c.installed && !job.solo || c.ollama==="offline"))) && Date.now()<reconnectUntil)) && !job.cancelled) {
+      cancel.textContent=job.index?"Stop reading":"Cancel wait";
       cancel.hidden=false;
       cancel.onclick=()=>{job.cancelled=true;wake?.();};
-      byId("progress").textContent=c?"The 70B worker is busy. Keep this tab open to send automatically when ready.":
+      byId("progress").textContent=c?.ollama==="busy"?"The 70B worker is busy. Keep this tab open to send automatically when ready.":
         "Waiting for a new connection. Your request will be sent once the Mac responds.";
       await new Promise(resolve=>{
         const timer=setTimeout(resolve,8000);
@@ -97,13 +100,16 @@ async function beforeSend(job) {
       if (!job.cancelled) c=await refresh();
     }
     if (job.cancelled) return null;
-    if (!c || (c.ollama==="offline" && (job.solo || !c.installed))) {
-      throw new ResponseError("The host is offline. Nothing was submitted. Your sources are still attached.");
+    if (!c || (c.ollama==="offline" && (job.multi || job.solo || !c.installed)) || (job.multi && !job.solo && !c.installed)) {
+      throw new ResponseError("The host is offline. This section was not submitted. Your sources are still attached.");
     }
+    if ((job.multi || job.packet.history) && !c.sections) throw new ResponseError("The server needs the full-file update. No data was sent.");
     return c.url;
   } finally {cancel.hidden=true;cancel.onclick=null;}
 }
 function renderPair(job,data) {
+  if (job.multi && data.section!==undefined &&
+      (data.section!==job.index+1 || data.sections!==job.total)) throw new ResponseError("The host returned the wrong section. Reading stopped.");
   for (const side of sides) {
     const part=data[side];
     if (!part) continue;
@@ -119,19 +125,22 @@ function renderPair(job,data) {
     const review=side==="gpt" && data.reviewed;
     if (text.trim()) answers[side]=text;
     if (error || done || partial) job.finished[side]=done?"done":partial?"partial":"error";
-    const detail=side==="local"?"Waiting for the first text from Llama 70B…":
+    const detail=job.interim?"Reading section "+(job.index+1)+" of "+job.total+"…":side==="local"?"Waiting for the first text from Llama 70B…":
       part.state==="waiting"?"Waiting up to 14 seconds for the first pass…":
       review?"Checking the first pass and the original sources…":"Answering from the original question and sources…";
-    state(side,error?"Failed":partial?"Partial":done?review?"Reviewed":"Complete":writing?"Writing":
+    state(side,error?"Failed":partial?"Partial":job.interim?"Reading":done?review?"Reviewed":"Complete":writing?"Writing":
       review?"Reviewing":"Waiting",done?"ready":error?"offline":"busy");
-    output(side,text || (error?part.error || "No reply received.":detail),
+    const shown=text || (error?part.error || "No reply received.":detail);
+    if (job.chat) chat.reply(side,shown,job.interim && !error && !partial?"submitted":part.state);
+    output(side,shown,
       error?"error":text?"done":"waiting");
     if (error || partial) byId(side+"-info").textContent=partial?"Response limit reached. The text below is partial.":
       part.error || "This model could not finish.";
-    else if (done && side==="gpt") byId("gpt-info").textContent=review?
-      "Checked the 70B draft against the original question and the same sources.":
-      "Answered independently using the same question and sources.";
+    else if (done && side==="gpt" && !job.interim) byId("gpt-info").textContent=review?
+      "Checked the 70B answer against the question and supporting evidence.":
+      "Answered independently using the same question and files.";
   }
+  if (job.interim) return;
   const completed=sides.filter(s=>job.finished[s]==="done");
   if (completed.length===2) byId("progress").textContent=data.reviewed?
     "Both replied. GPT-OSS reviewed the 70B answer.":"Both replied independently.";
@@ -140,10 +149,11 @@ function renderPair(job,data) {
   else if (completed.length) byId("progress").textContent=names[completed[0]]+" replied. Waiting for the other model…";
 }
 async function send(job,url) {
-  // One POST per run. Reconnect only by polling the same opaque ticket.
+  // One accepted POST per section. Reconnect only by polling the same opaque ticket.
   const path=job.solo?"/api/ask":"/api/pair";
   let {status,data}=await request(url+path,{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify(job.packet)},30000);
+  if (status===429 && job.multi && data?.retry===60) return false;
   if (status===202) {
     const ticket=data?.ticket;
     if (typeof ticket!=="string" || !/^[0-9a-f]{32}$/.test(ticket)) throw Error();
@@ -174,32 +184,68 @@ async function send(job,url) {
     answers.local=data.answer;
     job.finished.local="done";
     output("local",answers.local,"done"); state("local","Complete","ready");
-    byId("progress").textContent="Ollama replied.";
+    if (!job.interim) byId("progress").textContent="Ollama replied.";
   } else {
+    if (job.multi && (data.section!==job.index+1 || data.sections!==job.total))
+      throw new ResponseError("The server did not confirm the section. The request was not repeated.");
     renderPair(job,data);
     if (!sides.every(s=>job.finished[s])) throw Error();
   }
+  return true;
 }
 function descriptions() {
-  byId("local-info").textContent="Reads the question and selected passages to draft the first answer.";
-  byId("gpt-info").textContent="Checks the first pass against your sources, or answers independently after 14 seconds.";
+  byId("local-info").textContent="Reads every selected text file and drafts an answer with citations.";
+  byId("gpt-info").textContent="Reads the same files and checks the 70B answer if it arrives within 14 seconds.";
+}
+function coverage(job) {
+  const el=byId("coverage");
+  el.hidden=!job.stats.files;
+  el.textContent=el.hidden?"":job.stats.files+(job.stats.files===1?" file":" files")+" · "+
+    (job.solo?"70B":"Both models")+" completed "+job.complete+" / "+job.total+" sections · "+
+    job.read.toLocaleString()+" / "+job.stats.characters.toLocaleString()+" characters"+
+    (job.multi && job.complete<job.total && working?" · Keep this tab open":"");
+}
+function stopButton(job) {
+  const stop=byId("cancel-wait");
+  stop.hidden=!job.interim;
+  stop.textContent="Stop after section";
+  stop.onclick=()=>{
+    job.cancelled=true;stop.hidden=true;
+    byId("progress").textContent="Stopping after this section…";
+  };
+}
+async function waitForCapacity(job) {
+  // A 429 from this server is an explicit refusal before admission.
+  const stop=byId("cancel-wait");
+  stop.hidden=false;stop.textContent="Stop reading";
+  byId("progress").textContent="The shared queue is full. This section will be sent in one minute.";
+  await new Promise(resolve=>{
+    const timer=setTimeout(resolve,60000);
+    stop.onclick=()=>{clearTimeout(timer);job.cancelled=true;resolve();};
+  });
+  stop.hidden=true;stop.onclick=null;
 }
 async function run(side) {
-  if (working || (solo && side!=="local")) return;
-  const question=input(side).value.trim();
-  if (!question || question.length>1200) return;
-  const excerpts=sources.selected(question);
-  if (!sources.ready()) return;
-  const packet={prompt:question};
-  if (excerpts) packet.excerpts=excerpts;
-  const job={packet,solo,finished:{},cancelled:false};
-  working=true;last=job;
+  if (working || (solo && side!=="local") || (side==="chat")!==inChat) return;
+  const question=(inChat?chat.value():input(side).value).trim();
+  if (!question || question.length>1200 || !sources.ready()) return;
+  const stats=sources.stats();
+  const parts=window.folderSections(sources.included());
+  if (parts.reduce((sum,p)=>sum+p.characters,0)!==stats.characters) {
+    alertUser("The selection changed. Review the files before sending.");return;
+  }
+  if (!parts.length) parts.push({characters:0});
+  const history=inChat?chat.context():"";
+  const job={solo,chat:inChat,stats,total:parts.length,multi:parts.length>1,finished:{},
+    cancelled:false,complete:0,read:0,index:0};
+  working=true;last=true;
+  if (inChat) chat.begin(question,stats);
   descriptions();
   const active=solo?["local"]:sides;
   for (const s of active) {
     answers[s]="";state(s,"Waiting");output(s,"Checking model availability…","waiting");
   }
-  sources.lock(true);buttons();
+  sources.lock(true);buttons();coverage(job);
   const start=Date.now();
   function tick() {
     const n=Math.floor((Date.now()-start)/1000);
@@ -207,54 +253,103 @@ async function run(side) {
   }
   tick();
   const timer=setInterval(tick,1000);
-  const line=byId("progress"),submitted=byId("submitted");
+  const line=byId("progress"),submitted=byId("submitted"),stop=byId("cancel-wait");
   line.textContent="Checking the Mac before sending…";
-  submitted.hidden=false;
-  submitted.textContent="From "+names[side]+(excerpts?" · selected passages attached":"")+"  /  "+question;
+  submitted.hidden=job.chat;
+  submitted.textContent=job.chat?"":"From "+names[side]+(stats.files?" · full text attached":"")+"  /  "+question;
   try {
-    const url=await beforeSend(job);
-    if (!url) {
-      line.textContent="Wait cancelled. Nothing sent.";
-      for (const s of active) {state(s,"Cancelled","idle");output(s,"Cancelled before sending. Your sources are still attached.");}
-      return;
+    const notes={};
+    for (const [index,part] of parts.entries()) {
+      job.index=index;
+      job.interim=index+1<parts.length;
+      job.finished={};
+      job.packet={prompt:question,...notes};
+      if (history) job.packet.history=history;
+      if (part.excerpts) job.packet.excerpts=part.excerpts;
+      if (job.multi) Object.assign(job.packet,{section:index+1,sections:parts.length});
+      for (const s of active) {
+        state(s,"Waiting");answers[s]="";
+        if (job.multi) output(s,"Waiting for section "+(index+1)+"…","waiting");
+      }
+      let admitted=false;
+      while (!admitted && !job.cancelled) {
+        const url=await beforeSend(job);
+        if (!url) break;
+        stopButton(job);
+        line.textContent=job.multi?"Reading section "+(index+1)+" of "+parts.length+"…":
+          solo?"Running Ollama…":"One request submitted for both models…";
+        admitted=await send(job,url);
+        if (!admitted && !job.cancelled) await waitForCapacity(job);
+      }
+      if (!admitted) break;
+      if (!active.every(s=>job.finished[s]==="done")) {
+        if (job.multi) throw new ResponseError("Reading stopped at section "+(index+1)+". The selection was only partly processed.");
+        return;
+      }
+      job.complete++;
+      job.read+=part.characters;
+      coverage(job);
+      if (job.cancelled) break;
+      if (job.interim) {
+        for (const s of active) {
+          // Only the corresponding model receives its own running notes.
+          const note=answers[s];
+          if (new Blob([JSON.stringify(note)]).size>6000) throw new ResponseError("The running notes exceeded the model budget. Narrow the question to continue.");
+          notes[s+"Notes"]=note;
+        }
+      }
     }
-    line.textContent=solo?"Running Ollama…":"One request submitted for both models…";
-    await send(job,url);
+    if (job.cancelled) {
+      line.textContent=job.complete?"Stopped after section "+job.complete+". The text shown is incomplete.":"Wait cancelled. Nothing sent.";
+      for (const s of active) {
+        const detail=job.complete?answers[s]:"Cancelled before sending. Your sources are still attached.";
+        state(s,job.complete?"Partial":"Cancelled","idle");output(s,detail);
+        if (job.chat) chat.reply(s,detail,job.complete?"partial":"error");
+      }
+    }
   } catch(e) {
     const msg=e instanceof ResponseError?e.message:"Delivery could not be confirmed. The request was not repeated.";
     line.textContent=msg;
-    for (const s of active) if (!job.finished[s]) {
-      state(s,"Unconfirmed","offline");
+    for (const s of active) if (!job.finished[s] || job.interim) {
+      state(s,"Incomplete","offline");
       if (!answers[s]) output(s,msg,"error");
+      if (job.chat) chat.reply(s,answers[s] || msg,answers[s]?"partial":"error");
     }
   } finally {
-    clearInterval(timer);tick();working=false;
+    stop.hidden=true;stop.onclick=null;stop.textContent="Cancel wait";
+    clearInterval(timer);tick();working=false;coverage(job);
+    if (job.chat) chat.finish();
     sources.lock(false);buttons();updateMode();refresh();
   }
 }
 function updateMode() {
   if (working) return;
-  const prev=solo;
+  const prev=solo,wasChat=inChat;
   solo=location.hash==="#ollama-only";
-  if (last && prev!==solo) {
+  inChat=location.hash==="#chat";
+  if (last && (prev!==solo || wasChat!==inChat)) {
     last=null;descriptions();
     for (const s of sides) {answers[s]="";output(s,"Waiting for a prompt");state(s,"Idle","idle");}
     byId("submitted").hidden=true;
+    byId("submitted").textContent="";
+    byId("coverage").hidden=true;
     byId("progress").textContent="Ready for a question";byId("elapsed").textContent="";
   }
-  for (const [id,on] of [["paired-link",!solo],["solo-link",solo]]) {
+  for (const [id,on] of [["paired-link",!solo && !inChat],["solo-link",solo],["chat-link",inChat]]) {
     if(on) byId(id).setAttribute("aria-current","page");
     else byId(id).removeAttribute("aria-current");
   }
+  byId("panels").hidden=inChat;
+  chat.active(inChat);
   byId("panels").classList.toggle("solo",solo);
   byId("gpt-pane").hidden=solo;
-  byId("intro").textContent=solo?"Ask Llama 3.3 70B.":"Start in either pane to run both models.";
+  byId("intro").textContent=solo?"Ask Llama 3.3 70B.":inChat?"One conversation, two replies.":"Start in either pane to run both models.";
   byId("policy").textContent=solo?"No sign-in or key required.":"No sign-in or key. Both models run on the shared Mac.";
   byId("local-run").textContent=solo?"Run on Ollama":"Run both";
   byId("local-run").setAttribute("aria-label",solo?"Run on Ollama":"Run both from Ollama");
-  byId("privacy").textContent="Use public material only. Your question and checked excerpts travel to the shared Mac via localhost.run. "+
-    (solo?"":"GPT-OSS is OpenAI’s open-weight model, separate from hosted ChatGPT. ")+
-    "The public service answers in text and has no access to your computer or private Codex chats.";
+  byId("privacy").textContent="Use public material only. Your question, checked filenames and full text travel to the shared Mac through localhost.run. "+
+    (solo?"":"Both models read files in sections and carry forward their own notes. GPT-OSS runs locally, separate from hosted ChatGPT. ")+
+    "This service has no access to your private Codex chats or unselected files.";
   sources.to(solo?"Llama 70B":"Llama 70B and GPT-OSS",solo);
   showConnection();buttons();
 }
@@ -275,7 +370,7 @@ for (const s of sides) {
 }
 byId("refresh").onclick=refresh;
 byId("example").onclick=()=>{
-  input("local").value=sources.selected()?"Summarize each selected source in one sentence. Cite its number.":
+  input("local").value=sources.stats().files?"Summarize each selected source in one sentence. Cite its number.":
     "How would you explain a tide to someone who has never seen the ocean?";
   input("local").focus();sources.focus(input("local").value);buttons();
 };

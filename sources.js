@@ -1,41 +1,30 @@
 "use strict";
-// Local text retrieval. The private console can additionally supply its loopback folder reader.
+// Folder contents stay in this tab until a run. Search only changes the file review.
 (() => {
   const MAX_FILE = 2 * 1024 * 1024, MAX_TOTAL = 48 * 1024 * 1024;
+  const MAX_GROUPS=8, MAX_FILES=1600, PAGE=60;
   const types = /\.(?:txt|md|mdx|markdown|csv|tsv|json|jsonl|log|srt|vtt|js|jsx|ts|tsx|py|rs|go|java|rb|css|html?|xml|toml|yaml|yml|sql|swift|sh|c|h|cpp|hpp|m|tex|rst|org|text|vue|mjs|cjs)$/i;
   const skip = /(?:^|\/)(?:\.|node_modules\/|vendor\/|__pycache__\/|dist\/|build\/)|(?:secret|credentials?|password|id_rsa|access[_-]?token|private[_-]?key|api[_-]?key|auth\.json)/i;
-  const sensitive = /-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|password|access[_ -]?token|client[_ -]?secret)\s*["']?\s*[:=]\s*\S+|(?:sk-(?:proj-)?|ghp_|github_pat_)[\w-]{16,}/i;
-  const stop = new Set("a an and are as at be by can do does file files folder folders for from how i in is it me my of on or please show tell the this to use what when where which who why with would you".split(" "));
+  const sensitive = /-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:api[_ -]?key|password|access[_ -]?token|client[_ -]?secret)(?:\s*["'])?\s*[:=]\s*\S|(?:sk-(?:proj-)?|ghp_|github_pat_)[\w-]{16,}/i;
+  const invalidText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ud800-\udfff]/u;
   const fold = s => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
-  const terms = s => [...new Set(fold(s).match(/[\p{L}\p{N}]+/gu) || [])].filter(w=>!stop.has(w)).slice(0,16);
-  function find(docs,query,limit,explicit) {
-    const words=terms(query), results=[];
-    const phrase=fold(query.trim());
+  function find(docs,query,limit=MAX_FILES) {
+    // A literal search over the complete text. Its small previews never become model input.
+    const phrase=query.trim();
+    const pattern=phrase && new RegExp(phrase.replace(/[.*+?^$()|[\]\\]/g,"\\$&"),"iu");
+    const results=[];
     for (const file of docs) {
-      const fileName=fold(file.name);
-      let best=-1, at=0;
-      // Score overlapping windows and keep one best passage per source.
-      for (let start=0;start<file.text.length;start+=580) {
-        const win=file.index ? file.index.slice(start,start+800) : fold(file.text.slice(start,start+800));
-        let score=0;
-        if (phrase && win.includes(phrase)) score+=12;
-        for (const word of words) {
-          if (fileName.includes(word)) score+=2;
-          if (win.includes(word)) score+=4;
-        }
-        if (score>best) {best=score;at=start;}
-        if (start+800>=file.text.length) break;
-      }
-      const value=file.text.slice(at,at+800).trim();
-      if (value && !sensitive.test(value) && (best>0 || !explicit)) results.push({name:file.name,text:value,score:best,file});
+      if (results.length>=limit) break;
+      const at=pattern?file.text.search(pattern):0;
+      if (at<0 && !pattern.test(file.name)) continue;
+      const start=Math.max(0,at-80), end=start+300;
+      const text=(start?"…":"")+file.text.slice(start,end)+(end<file.text.length?"…":"");
+      results.push({file,name:file.name,text});
     }
-    results.sort((a,b)=>b.score-a.score || a.name.localeCompare(b.name));
-    const matches=results.filter(x=>x.score>0);
-    return (matches.length ? matches : results).slice(0,limit);
+    return results;
   }
-  const MAX_GROUPS=8, MAX_FILES=1600, CAP=5400;
   const count=(n,unit)=>n+" "+unit+(n===1?"":"s");
-  const clean=value=>value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g," ").replace(/[\ud800-\udfff]/gu,"�");
+  const heading=file=>"["+file.id+"] "+file.name;
   function node(tag,value,cls="") {
     const n=document.createElement(tag);
     n.textContent=value;
@@ -58,62 +47,75 @@
       '<input type="file" id="src-dir" multiple webkitdirectory hidden><input type="file" id="src-pick" multiple hidden>'+
       '<div id="src-browser" hidden></div><div id="src-alert" role="alert"></div>'+
       '<div id="src-groups"></div><div id="src-tools" hidden><div class="src-filters">'+
-      '<label>Search in sources<input id="src-query" type="search" maxlength="160" placeholder="Matches your prompt automatically"></label>'+
-      '<label>Passages<select id="src-limit"><option>2</option><option>4</option><option selected>6</option><option>8</option></select></label>'+
-      '<details id="src-details"><summary id="src-preview">Preview passages</summary><div id="src-note"></div><div id="src-matches"></div></details></div></div>'+
+      '<label>Search in sources<input id="src-query" type="search" maxlength="160" placeholder="Find text or a filename" aria-describedby="src-note"></label>'+
+      '<details id="src-details"><summary id="src-preview">Review files</summary>'+
+      '<div id="src-note">Search filters this list only. Uncheck a file to exclude it from the run. Folder names stay on this device.</div>'+
+      '<div id="src-found" role="status"></div><div id="src-matches"></div><button type="button" id="src-more" hidden>Show more</button></details></div></div>'+
       '<div id="src-sharing" role="status"></div>';
     const el=id=>target.querySelector("#src-"+id);
     const groups=[], shortcuts=[];
-    let rows=[],prompt="",loading=false,locked=false,timer,pending=false,solo=false,serial=0;
+    let rows=[],shown=0,loading=false,locked=false,timer,solo=false,serial=0;
     let recipients=privateView?"local Ollama and signed-in Codex":"Llama 70B and GPT-OSS";
     const dirSupported="webkitdirectory" in el("dir");
     const canLink=window.isSecureContext && window.top===window && typeof window.showDirectoryPicker==="function";
     const attachLabel=dirSupported || canLink?"Folder":"Files";
     const files=()=>groups.flatMap(g=>g.docs);
-    const selectedRows=()=>rows.filter(r=>r.box.checked);
-    const packet=()=>selectedRows().map(r=>r.passage).join("\n\n");
+    const included=()=>files().filter(f=>!f.excluded).map(({id,name,text})=>({id,name,text}));
+    const packet=()=>included().map(f=>heading(f)+"\n"+f.text).join("\n\n");
+    // Count source text once. File labels and section overlaps are transport details.
+    function stats() {
+      let files=0,folders=0,characters=0;
+      for (const g of groups) {
+        const before=files;
+        for (const f of g.docs) if (!f.excluded) {
+          characters+=f.text.length;
+          files++;
+        }
+        if (before!==files) folders++;
+      }
+      return {files,folders,characters};
+    }
     const issue=msg=>{el("alert").textContent=msg;};
     function disable() {
       for (const item of [...target.querySelectorAll("input,button,select"), ...shortcuts]) item.disabled=locked || loading;
     }
     function ready() {
-      return !loading && !pending && (!groups.length || (groups.every(g=>g.docs.length) && !!selectedRows().length));
+      return !loading && (!groups.length || (groups.every(g=>g.docs.length && !g.limited) &&
+        groups.some(g=>g.docs.some(f=>!f.excluded))));
     }
     function report() {
-      const selected=selectedRows();
-      const used=new Set(selected.map(r=>r.group));
-      const summary=count(selected.length,"passage")+" · "+packet().length.toLocaleString()+" / 5,400 characters";
+      const selected=stats();
       el("route").textContent=solo?"Ollama 70B":privateView?"Ollama 70B + Codex":"Ollama 70B + GPT-OSS";
-      el("preview").textContent="Review "+summary;
+      el("preview").textContent="Review "+count(selected.files,"file")+" · "+selected.characters.toLocaleString()+" characters";
       for (const g of groups) {
-        const n=selected.filter(r=>r.group===g).length;
-        g.badge.textContent=n?count(n,"passage"):"No passages";
+        if (!g.badge) continue;
+        const n=g.docs.filter(f=>!f.excluded).length;
+        g.badge.textContent=n+" selected";
         g.badge.className=n?"src-yes":"src-no";
       }
-      for (const b of shortcuts) b.textContent="+ "+attachLabel+(groups.length?"  ·  "+count(selected.length,"passage"):"");
+      for (const b of shortcuts) b.textContent="+ "+attachLabel+(groups.length?"  ·  "+count(selected.files,"file"):"");
       const sharing=el("sharing");
       sharing.className=groups.length && !ready()?"src-no":"";
-      if (!groups.length) sharing.textContent=(privateView?"":"Use public material only. ")+"Text, Markdown, CSV, JSON, code and subtitles · Up to 8 folders. Running sends selected excerpts and filenames to "+recipients+".";
+      const limits="Up to 8 folders, 1,600 text files, 2 MB each and 48 MB total.";
+      if (!groups.length) sharing.textContent=(privateView?"":"Use public material only. ")+limits+" Run sends the full text and name of each checked file to "+recipients+".";
+      else if (groups.some(g=>g.limited)) sharing.textContent="A folder could only be read in part. Remove it and attach a smaller selection. "+limits;
       else if (groups.some(g=>!g.docs.length)) sharing.textContent="Remove unreadable sources to run. Choose downloaded text files up to 2 MB each.";
-      else if (!selected.length) sharing.textContent="No passages attached. Clear the search, check a passage or remove the sources to run.";
-      else sharing.textContent=(used.size<groups.length?used.size+" of "+groups.length+" sources included. ":"")+
-        (privateView?"":"Public material only. ")+"Run sends checked filenames and passages to "+recipients+".";
+      else if (!selected.files) sharing.textContent="No files selected. Check at least one file or clear the sources to run.";
+      else sharing.textContent=(selected.folders<groups.length?selected.folders+" of "+groups.length+" sources included. ":"")+
+        (privateView?"":"Public material only. ")+"Run sends the full text and name of every checked file to "+recipients+". Large folders take longer.";
+      if (groups.some(g=>g.skipped || g.offline)) sharing.append(" Skips include hidden, unsupported, sensitive-looking, empty or unreadable files and files over 2 MB.");
     }
     function render() {
-      clearTimeout(timer); pending=false;
-      rows=[];
       const docs=files(), skipped=groups.reduce((n,g)=>n+g.skipped+g.offline,0);
       el("summary").textContent=groups.length?count(groups.length,"source")+" · "+count(docs.length,"text file")+" · "+skipped+" skipped":"";
       el("tools").hidden=!docs.length;
       el("clear").hidden=!groups.length;
       el("folder").textContent=groups.length?"+ Add another folder":"+ Add folder";
       el("groups").replaceChildren();
-      el("matches").replaceChildren();
-      const query=el("query").value.trim();
-      const limit=el("limit");
-      for (const opt of limit.options) opt.disabled=+opt.value<groups.length;
-      if (+limit.value<groups.length) limit.value=groups.length<=4?"4":groups.length<=6?"6":"8";
-      const first=[],extra=[];
+      if (!docs.length) {
+        el("query").value="";
+        el("details").open=false;
+      }
       for (const group of groups) {
         const line=node("div","","src-group");
         const title=node("strong",group.label);
@@ -135,32 +137,40 @@
         }
         line.append(remove);
         el("groups").append(line);
-        const hits=find(group.docs,query || prompt,+limit.value,!!query).map(item=>({item,group}));
-        if (hits.length) first.push(hits.shift());
-        extra.push(...hits);
       }
-      const hits=first.concat(extra.sort((a,b)=>b.item.score-a.item.score)).slice(0,+limit.value);
-      const per=Math.min(800,Math.floor(CAP/Math.max(1,hits.length))-96);
-      for (const {item,group} of hits) {
+      review();
+      report();disable();changed();
+    }
+    function review() {
+      clearTimeout(timer);
+      const query=el("query").value.trim();
+      rows=groups.flatMap(group=>find(group.docs,query)
+        .sort((a,b)=>a.name.localeCompare(b.name)).map(item=>({item,group})));
+      shown=0;
+      el("matches").replaceChildren();
+      el("matches").scrollTop=0;
+      showMore();
+    }
+    function showMore() {
+      const fragment=document.createDocumentFragment();
+      for (const {item,group} of rows.slice(shown,shown+PAGE)) {
         const box=document.createElement("input");
         box.type="checkbox";
         box.checked=!item.file.excluded;
+        box.disabled=locked || loading;
         box.onchange=()=>{item.file.excluded=!box.checked;report();changed();};
-        const name="["+item.file.id+"] "+item.name;
-        const text=clean(item.text.slice(0,per));
         const label=node("label",""),wrap=node("span","");
-        wrap.append(node("strong",group.label+"  /  "+name),node("span",text));
+        const name=group.label+"  /  "+heading(item.file);
+        box.setAttribute("aria-label","Include "+name);
+        wrap.append(node("strong",name+" · "+item.file.text.length.toLocaleString()+" characters"),node("span",item.text));
         label.append(box,wrap);
-        rows.push({box,group,passage:name+"\n"+text});
-        el("matches").append(label);
+        fragment.append(label);
+        shown++;
       }
-      el("note").textContent="One best passage per file. "+(query?"Filtered by your search.":"Each source gets a match or a file opening.")+" Uncheck a file to exclude it. Folder names stay on this device. Up to 1,600 text files, 2 MB each and 48 MB total. Hidden, unsupported and sensitive-looking files are skipped.";
-      report();disable();changed();
-    }
-    function schedule() {
-      if (!groups.length) return;
-      pending=true;changed();clearTimeout(timer);
-      timer=setTimeout(render,170);
+      el("matches").append(fragment);
+      el("found").textContent=rows.length?"Showing "+shown+" of "+count(rows.length,el("query").value.trim()?"matching file":"file")+".":"No matches. Your file selection is unchanged.";
+      el("more").hidden=shown>=rows.length;
+      el("more").textContent="Show "+Math.min(PAGE,rows.length-shown)+" more";
     }
     async function load(fn) {
       if (locked || loading) return;
@@ -178,17 +188,19 @@
       let bytes=existing.reduce((n,d)=>n+d.size,0),processed=0;
       for await (const entry of entries) {
         if (processed++%25===0) el("summary").textContent="Reading "+label+" · "+processed;
-        if (existing.length+group.docs.length>=MAX_FILES || bytes>=MAX_TOTAL || processed>25000) {group.limited=true;break;}
+        if (processed>25000) {group.limited=true;break;}
         if (!entry || !types.test(entry.name) || skip.test(entry.path || entry.webkitRelativePath || entry.name)) {group.skipped++;continue;}
         try {
           const f=entry.open?await entry.open():entry;
           if (!f.size || f.size>MAX_FILE) {group.skipped++;continue;}
-          if (bytes+f.size>MAX_TOTAL) {group.limited=true;group.skipped++;continue;}
-          const raw=typeof f.text==="string"?f.text:await f.text();
-          if (raw.includes("\u0000") || !raw.trim() || sensitive.test(raw)) {group.skipped++;continue;}
-          const name=clean(f.name.replace(/[\u0000-\u001f\u007f]/g,"").slice(-80));
-          const text=clean(raw);
-          group.docs.push({name,id:++serial,text,size:f.size,index:fold(text),path:entry.path,excluded:excluded.has(entry.path)});
+          if (existing.length+group.docs.length>=MAX_FILES || bytes+f.size>MAX_TOTAL) {group.limited=true;break;}
+          const text=typeof f.text==="string"?f.text:
+            f.arrayBuffer && typeof TextDecoder==="function"?
+              new TextDecoder("utf-8",{fatal:true}).decode(await f.arrayBuffer()):await f.text();
+          if (invalidText.test(text) || !text.trim() || sensitive.test(text)) {group.skipped++;continue;}
+          const name=f.name.split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f\ud800-\udfff]/gu,"");
+          if (!name || skip.test(name) || sensitive.test(name)) {group.skipped++;continue;}
+          group.docs.push({name,id:++serial,text,size:f.size,path:entry.path,excluded:excluded.has(entry.path)});
           bytes+=f.size;
         } catch {group.skipped++;}
       }
@@ -242,7 +254,8 @@
       el("folder").hidden=true;
       if (!canLink) el("tip").textContent="Folder picker unavailable here. Drop folders or select multiple files.";
     }
-    for (const pane of document.querySelectorAll(".pane")) {
+    const panes=document.querySelectorAll(".pane,#chat-pane");
+    for (const pane of panes) {
       const input=pane.querySelector("textarea");
       if (!input) continue;
       const b=action("+ "+attachLabel,()=>{
@@ -251,7 +264,8 @@
         else if (canLink) link();
         else el("pick").click();
       },"src-shortcut");
-      b.setAttribute("aria-label","Attach "+attachLabel.toLowerCase()+" from "+(pane.classList.contains("local")?"Ollama":privateView?"ChatGPT":"GPT-OSS"));
+      const side=pane.id==="chat-pane"?"Shared chat":pane.classList.contains("local")?"Ollama":privateView?"ChatGPT":"GPT-OSS";
+      b.setAttribute("aria-label","Attach "+attachLabel.toLowerCase()+" from "+side);
       input.previousElementSibling.querySelector("label").after(b);shortcuts.push(b);
     }
     async function* walk(entry,path="",depth=0) {
@@ -268,7 +282,7 @@
         }
       }
     }
-    for (const area of [target,...document.querySelectorAll(".pane")]) {
+    for (const area of [target,...panes]) {
       area.addEventListener("dragover",event=>{
         if (!Array.from(event.dataTransfer.types).includes("Files")) return;
         event.preventDefault();target.classList.add("src-over");
@@ -280,7 +294,6 @@
         event.preventDefault();target.classList.remove("src-over");
         const entries=Array.from(transfer.items || []).map(i=>i.webkitGetAsEntry?.()).filter(Boolean);
         const list=Array.from(transfer.files);
-        if (area!==target) api.focus(area.querySelector("textarea").value);
         return load(async()=>{
           if (!entries.length) return picked(list);
           const loose=[];
@@ -348,23 +361,19 @@
       groups.length=0;serial=0;el("query").value="";browser.hidden=true;browser.replaceChildren();
       issue("");render();
     };
-    el("query").oninput=schedule;
-    el("limit").onchange=render;
+    el("query").oninput=()=>{
+      el("details").open=true;
+      clearTimeout(timer);
+      timer=setTimeout(review,140);
+    };
+    el("more").onclick=showMore;
     const api={
-      focus(value) {
-        if (locked || value.trim()===prompt) return;
-        prompt=value.trim();
-        if (!loading && !el("query").value.trim()) schedule();
-      },
+      // Focusing or editing a different prompt cannot change the checked files.
+      focus() {},
       to(value,one=false) {recipients=value;solo=one;report();},
-      ready,
+      ready,stats,included,
       lock(flag) {if (locked!==flag) {locked=flag;disable();}},
-      selected(value) {
-        if (value!==undefined && !loading && !locked && (pending || (!el("query").value.trim() && value.trim()!==prompt))) {
-          prompt=value.trim();if (groups.length) render();
-        }
-        return packet();
-      }
+      selected:packet
     };
     report();
     return api;

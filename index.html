@@ -9,10 +9,12 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self' https://*.app.lhr.life; base-uri 'none'; form-action 'none'">
   <title>GPT-OSS + Ollama · Public console</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111921'/%3E%3Cpath d='m7 9 7 7-7 7' stroke='%2395efc9' fill='none' stroke-width='3'/%3E%3Cpath d='M16 23h10' stroke='%23adbbff' stroke-width='3'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./app.css?v=11">
-  <link rel="stylesheet" href="./sources.css?v=11">
-  <script defer src="./sources.js?v=11"></script>
-  <script defer src="./app.js?v=11"></script>
+  <link rel="stylesheet" href="./app.css?v=12">
+  <link rel="stylesheet" href="./sources.css?v=12">
+  <script defer src="./sources.js?v=12"></script>
+  <script defer src="./sections.js?v=12"></script>
+  <script defer src="./chat.js?v=12"></script>
+  <script defer src="./app.js?v=12"></script>
 </head>
 <body>
   <header>
@@ -34,7 +36,8 @@
     <noscript>Enable JavaScript to connect to the terminals.</noscript>
     <nav aria-label="Console mode">
       <div class="switch">
-        <a href="#paired" id="paired-link">Public · Run both</a>
+        <a href="#paired" id="paired-link">Two panes</a>
+        <a href="#chat" id="chat-link">Shared chat</a>
         <a href="#ollama-only" id="solo-link">Ollama only</a>
       </div>
       <a href="./mac.html" id="direct" rel="noopener noreferrer" target="_blank">Private Mac console</a>
@@ -47,9 +50,39 @@
     <div class="notice" id="alert" role="status" hidden></div>
     <div class="line runline">
       <span id="progress" role="status">Ready for a question</span>
+      <button type="button" class="quiet" id="cancel-wait" hidden>Cancel wait</button>
       <span class="muted" id="elapsed"></span>
     </div>
     <p id="submitted" hidden></p>
+    <div id="coverage" role="status" hidden></div>
+    <section class="pane" id="chat-pane" aria-labelledby="chat-title" hidden>
+      <div class="heading">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3V6a2 2 0 0 1 1-2Z"/><path d="m8 8 3 3-3 3m6-1h3"/></svg>
+        <h2 id="chat-title">Shared chat</h2>
+        <span class="tag">This tab only</span>
+        <button type="button" id="chat-clear" class="quiet" disabled>Clear chat</button>
+      </div>
+      <div id="chat-log" role="region" aria-label="Conversation with both models" tabindex="0">
+        <div id="chat-empty">
+          <div class="chat-pair"><span>Llama 3.3 70B</span> + <span>GPT-OSS 20B</span></div>
+          <p>Ask once. Read both answers here and follow up in the same conversation.</p>
+        </div>
+      </div>
+      <div class="body">
+        <div class="editor">
+          <label for="chat-prompt">Shared prompt</label>
+          <span class="muted" id="chat-count">0 / 1200</span>
+        </div>
+        <textarea id="chat-prompt" rows="2" maxlength="1200" placeholder="Ask both models…" aria-describedby="chat-note privacy" autocomplete="off"></textarea>
+        <div class="controls">
+          <label class="chat-toggle"><input type="checkbox" id="chat-include" checked> Include recent chat</label>
+          <button type="button" class="primary" id="chat-run" aria-label="Run both from Shared chat" disabled>Run both
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5m-7 7 7-7 7 7"/></svg>
+          </button>
+        </div>
+        <p id="chat-note">Follow-ups can send up to 1,000 characters of recent chat, including answers that quote earlier files. Clear chat removes the conversation and keeps selected files attached. Reload to clear both.</p>
+      </div>
+    </section>
     <div class="panels" id="panels">
       <section class="pane local" id="local-pane" aria-labelledby="local-title">
         <div class="heading">
@@ -59,7 +92,7 @@
           <span class="status" id="local-status" role="status">Idle</span>
         </div>
         <div class="body">
-          <p class="description" id="local-info">Reads the question and selected passages to draft the first answer.</p>
+          <p class="description" id="local-info">Reads the question and selected files to draft the first answer.</p>
           <div class="editor">
             <label for="local-prompt">Ollama prompt</label>
             <span class="muted" id="local-count">0 / 1200</span>
@@ -71,7 +104,6 @@
           </div>
           <div class="editor">
             <h3 id="local-heading">First pass</h3>
-            <button class="quiet" id="cancel-wait" hidden>Cancel wait</button>
             <button class="quiet" id="local-save" disabled>Save .txt</button>
           </div>
           <div class="output" id="local-answer" role="region" aria-labelledby="local-heading" tabindex="0" data-state="empty">Waiting for a prompt</div>
@@ -85,7 +117,7 @@
           <span class="status" id="gpt-status" role="status">Idle</span>
         </div>
         <div class="body">
-          <p class="description" id="gpt-info">Checks the first pass against your sources, or answers independently after 14 seconds.</p>
+          <p class="description" id="gpt-info">Reads the same files and checks the first answer when available.</p>
           <div class="editor">
             <label for="gpt-prompt">GPT-OSS prompt</label>
             <span class="muted" id="gpt-count">0 / 1200</span>
@@ -103,7 +135,7 @@
         </div>
       </section>
     </div>
-    <p class="privacy" id="privacy"></p>
+    <p class="privacy" id="privacy">Use public material only. Running sends your prompt and the full text of selected files to the shared Mac through localhost.run. Both models run locally on the Mac.</p>
   </main>
 </body>
 </html>
